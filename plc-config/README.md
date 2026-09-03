@@ -71,3 +71,48 @@ Modbus RTU slave device. The IDS owns physics validation, so it owns the ground-
 measurement; routing through OpenPLC would add a second Modbus hop and more config for no
 analytic benefit. If current/voltage ever need to be visible over Modbus TCP (e.g. an HMI
 trend), the PZEM can be added as an OpenPLC slave device at that point.
+
+### Physical wiring of the sensor path (why it is "independent")
+
+```
+              motor AC load wire
+  mains L/N ------[ PZEM-004T ]------ motor
+                     |  CT ring around the load wire
+                     |  TTL pins (5V, GND, TX, RX)
+                     v
+              [ USB-TTL CH340 adapter ]
+                     |  USB cable
+                     v
+              [ IDS laptop USB port ]      <-- pymodbus RTU client polls I/V/P/PF here
+
+  Pi (OpenPLC)  --- Ethernet/WiFi ---  [ IDS laptop NIC ]   <-- separate: Modbus TCP :502
+```
+
+The PZEM does speak Modbus — but **Modbus RTU over its own private serial cable to the IDS
+laptop**, which is a different thing from the PLC's **Modbus TCP** on the shared network.
+Two physically separate links into the IDS laptop:
+
+1. **Serial (PZEM → USB-TTL → laptop USB):** ground-truth current/voltage. Not on the network,
+   so an attacker on the Modbus TCP link cannot forge it.
+2. **Network (laptop NIC ↔ Pi):** the Modbus TCP traffic the IDS sniffs/polls to learn the
+   commanded coil state and the heartbeat.
+
+The IDS correlates the two. That comparison is the whole detection mechanism, and it only
+works because link 1 is out of reach of an attacker who owns link 2.
+
+> Bench-test note: the PZEM is currently being brought up on the *Pi* + CH340 adapter just to
+> get it responding at all. Its final home is the **IDS laptop's** USB port, per the above.
+> Practical consequence: the IDS laptop must sit close enough to the motor bench to run a
+> ~1 m USB-TTL cable (fine for a single-table lab setup).
+
+## Protocol scope — Modbus first, IEC 104 deferred
+
+The full pipeline (target, IDS, attack scripts, physics validation) is built on **Modbus TCP
+first**. IEC 60870-5-104 (Type 45 / C_SC_NA_1 single command) is a project goal but is
+**deferred** until the Modbus pipeline works end-to-end:
+
+- Modbus is sufficient to prove the IDS concept at the PLC level.
+- OpenPLC's editor does not serve IEC 104 natively — it needs a separate outstation
+  (e.g. lib60870 bridged to coil 0), which is real additional work.
+- Whether 104 is in scope (models the control-centre ↔ substation layer) or out of scope
+  (this is a PLC-level IDS) is a decision for the guide / EEE team, not a technical blocker.

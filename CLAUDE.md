@@ -23,6 +23,10 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - Pi runs a static IP on GAT-Connect (`<TODO: fill in>`) so the IDS source-IP whitelist and the hardcoded attack-script target stay valid across reboots — see plc-config/README.md
 - Working OpenPLC program committed at plc-config/gridshield_target.st (baseline target: SSR_Control %QX0.0 / coil 0, Heartbeat %QW0 / holding reg 0); address map + runtime settings in plc-config/README.md
 
+## Protocol scope
+- Build the full pipeline on Modbus TCP first (target + IDS + attack scripts + physics validation)
+- IEC 104 Type 45 (C_SC_NA_1) is DEFERRED until the Modbus pipeline works end-to-end. Needs a separate outstation (lib60870 → coil 0) since OpenPLC's editor doesn't serve 104. In/out of scope = guide/EEE-team call, not a blocker.
+
 ## GPIO mapping (verified against OpenPLC_v3 raspberrypi.cpp source — uses wiringPi numbering)
 - Outputs %QX0.0–0.7 = BCM 14,15,23,24,25,8,7,12 (physical pins 8,10,16,18,22,24,26,32)
 - Outputs %QX1.0–1.2 = BCM 16,20,21 (pins 36,38,40)
