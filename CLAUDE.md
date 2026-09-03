@@ -19,6 +19,7 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - ADS1115 ADC for sensors (ZMPT101B, SCT-013, LM35), powered from separate bench supply (5V/3.3V/GND) — Pi's onboard 5V sags under load
 - Pi SSH: user "scada", DHCP IP on GAT-Connect network — check via `hostname -I` if SSH fails
 
+<<<<<<< HEAD
 ## PLC network
 - Pi runs a static IP on GAT-Connect (`<TODO: fill in>`) so the IDS source-IP whitelist and the hardcoded attack-script target stay valid across reboots — see plc-config/README.md
 - Working OpenPLC program committed at plc-config/gridshield_target.st (baseline target: SSR_Control %QX0.0 / coil 0, Heartbeat %QW0 / holding reg 0); address map + runtime settings in plc-config/README.md
@@ -27,6 +28,8 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - Build the full pipeline on Modbus TCP first (target + IDS + attack scripts + physics validation)
 - IEC 104 Type 45 (C_SC_NA_1) is DEFERRED until the Modbus pipeline works end-to-end. Needs a separate outstation (lib60870 → coil 0) since OpenPLC's editor doesn't serve 104. In/out of scope = guide/EEE-team call, not a blocker.
 
+=======
+>>>>>>> 77ff1ac (architecture changes)
 ## GPIO mapping (verified against OpenPLC_v3 raspberrypi.cpp source — uses wiringPi numbering)
 - Outputs %QX0.0–0.7 = BCM 14,15,23,24,25,8,7,12 (physical pins 8,10,16,18,22,24,26,32)
 - Outputs %QX1.0–1.2 = BCM 16,20,21 (pins 36,38,40)
@@ -39,6 +42,7 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - Root cause of the earlier failure was actually the ladder coil bound to the wrong address (%QX0.2), not just the pin
 - SSR/motor also confirmed controllable via direct Modbus TCP coil write (write_coil to coil 0/%QX0.0), independent of ladder logic — being repurposed as the attack/ folder's baseline attack script and as a labeled test case for the IDS's commanded-vs-observed physics-validation check
 
+<<<<<<< HEAD
 ## Physics-validation sensor inputs (all terminate at the IDS laptop, OFF the Modbus TCP surface)
 Three independent ground-truth sensors the IDS compares against the commanded coil state:
 
@@ -59,6 +63,16 @@ Three independent ground-truth sensors the IDS compares against the commanded co
 ### IDS-side view
 - Speed/temp/current are BOTH detection anchors AND shown on the IDS's own local dashboard (hmi/ or ids/) — this is the IDS operator view, separate from any SCADA/PLC HMI. The PLC never sees these sensors.
 
+=======
+## Current sensing: IN PROGRESS
+- Original chain SCT-013-000 → ACS712 (30A variant) → ADS1115 (I2C 0x48) never produced valid readings (ACS712 baseline stuck ~0.5–0.6V instead of VCC/2; wiring continuity confirmed clean) — abandoned
+- Replaced with PZEM-004T-100A V4.0 (True RMS current/voltage/power/PF over Modbus-RTU) — 4 screw terminals (2 voltage-sense + 2 CT), solid-ring CT (load wire must be threaded through, not clamped)
+- Bench test in progress via USB-TTL CH340 adapter
+- Pi + adapter + cable confirmed working via serial loopback test (rules out Pi side)
+- Module still gives ZERO Modbus response across all bauds (4800–115200), addresses (0xF8/0x01/0xFF), function codes (0x03/0x04) — despite 230V AC confirmed present at module's L/N terminals
+- **Next step**: check TX/RX orientation at the module's own JST pins
+
+>>>>>>> 77ff1ac (architecture changes)
 ## CDAC kit notes (secondary path)
 - Tomcat 404 resolved (stale process on 8005/8009/8080 + broken symlink for webapps/RealTimeData)
 - Working URL: http://192.168.0.24:8080/ScadaToolKit_2/index.jsp (login cdac/cdac)
