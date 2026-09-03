@@ -74,36 +74,35 @@ trend), the PZEM can be added as an OpenPLC slave device at that point.
 
 ### Physical wiring of the sensor path (why it is "independent")
 
-```
-              motor AC load wire
-  mains L/N ------[ PZEM-004T ]------ motor
-                     |  CT ring around the load wire
-                     |  TTL pins (5V, GND, TX, RX)
-                     v
-              [ USB-TTL CH340 adapter ]
-                     |  USB cable
-                     v
-              [ IDS laptop USB port ]      <-- pymodbus RTU client polls I/V/P/PF here
+All physics-validation sensors terminate at the **IDS laptop**, never at the Pi:
 
-  Pi (OpenPLC)  --- Ethernet/WiFi ---  [ IDS laptop NIC ]   <-- separate: Modbus TCP :502
+```
+  PZEM-004T (I/V/P/PF) --UART--> USB-TTL CH340 --USB--> IDS laptop   (pymodbus RTU client)
+  W104 speed (digital pulses) --D2--\
+  LM35 temperature -----------A0-----> Arduino Uno --USB--> IDS laptop  (pyserial, "rpm,tempC")
+  Pi (OpenPLC) -------------------- Ethernet/WiFi -------> IDS laptop NIC  (Modbus TCP :502)
 ```
 
-The PZEM does speak Modbus — but **Modbus RTU over its own private serial cable to the IDS
-laptop**, which is a different thing from the PLC's **Modbus TCP** on the shared network.
-Two physically separate links into the IDS laptop:
+The PZEM speaks Modbus — but **Modbus RTU over its own private serial cable**, which is a
+different thing from the PLC's **Modbus TCP** on the shared network. Physically separate links
+into the IDS laptop:
 
-1. **Serial (PZEM → USB-TTL → laptop USB):** ground-truth current/voltage. Not on the network,
-   so an attacker on the Modbus TCP link cannot forge it.
-2. **Network (laptop NIC ↔ Pi):** the Modbus TCP traffic the IDS sniffs/polls to learn the
+1. **PZEM serial** (USB-TTL): ground-truth current/voltage/power. Not on the network.
+2. **Arduino serial** (USB): ground-truth motor speed + temperature. Plain CSV, no Modbus.
+   The Uno has only one hardware UART, so it does *not* also poll the PZEM — the PZEM keeps
+   its own adapter. Speed on a Uno interrupt pin; RPM = pulse rate / pulses-per-rev.
+3. **Network** (laptop NIC ↔ Pi): the Modbus TCP traffic the IDS sniffs/polls to learn the
    commanded coil state and the heartbeat.
 
-The IDS correlates the two. That comparison is the whole detection mechanism, and it only
-works because link 1 is out of reach of an attacker who owns link 2.
+The IDS correlates 1+2 (what the machine is *actually* doing) against 3 (what was *commanded*).
+That comparison is the whole detection mechanism, and it works only because links 1 and 2 are
+out of reach of an attacker who owns link 3. Speed/temp/current are also shown on the IDS's
+own dashboard — the IDS operator view, separate from any SCADA/PLC HMI.
 
 > Bench-test note: the PZEM is currently being brought up on the *Pi* + CH340 adapter just to
-> get it responding at all. Its final home is the **IDS laptop's** USB port, per the above.
-> Practical consequence: the IDS laptop must sit close enough to the motor bench to run a
-> ~1 m USB-TTL cable (fine for a single-table lab setup).
+> get it responding at all. Its final home is the **IDS laptop's** USB port.
+> Practical consequence: the IDS laptop must sit close enough to the motor bench to run the
+> USB-TTL and Arduino cables (fine for a single-table lab setup).
 
 ## Protocol scope — Modbus first, IEC 104 deferred
 
