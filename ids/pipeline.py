@@ -67,6 +67,9 @@ class Pipeline:
             self.stop()
 
     def stop(self) -> None:
+        if getattr(self, "_stopped", False):
+            return
+        self._stopped = True
         self._running = False
         for c in self.collectors:
             c.stop()

@@ -79,37 +79,52 @@ class FrameStore:
         self._db.executescript(_SCHEMA)
         self._db.commit()
 
+        self.flush_seconds = 30  # cap data lost on a hard kill
+
         self._buf: list[dict] = []
-        self._buf_started: Optional[float] = None
+        self._writer: Optional[pq.ParquetWriter] = None
+        self._writer_started: Optional[float] = None
+        self._last_flush: float = 0.0
         self._active_run: Optional[tuple[int, str]] = None  # (id, attack_type)
 
     # ------------------------------------------------------------------ frames
     def append(self, frame: FeatureFrame) -> None:
-        """Buffer one frame; flush to Parquet on rotation boundary."""
+        """Buffer one frame; write to Parquet every flush_seconds, rotate hourly."""
         if self._active_run is not None:
             frame.attack_run_id, frame.label = self._active_run
         with self._lock:
-            if self._buf_started is None:
-                self._buf_started = frame.ts
             self._buf.append(frame.to_row())
-            if frame.ts - self._buf_started >= self.rotate_seconds:
-                self._flush_locked(frame.ts)
+            now = frame.ts
+            if self._writer_started and now - self._writer_started >= self.rotate_seconds:
+                self._write_buf_locked()
+                self._close_writer_locked()
+            elif now - self._last_flush >= self.flush_seconds:
+                self._write_buf_locked()
 
     def flush(self) -> None:
         with self._lock:
-            self._flush_locked(self._buf[-1]["ts"] if self._buf else None)
+            self._write_buf_locked()
 
-    def _flush_locked(self, ts: Optional[float]) -> None:
+    def _write_buf_locked(self) -> None:
         if not self._buf:
             return
-        when = dt.datetime.fromtimestamp(self._buf[0]["ts"])
-        out_dir = self.data_dir / self.run_label / when.strftime("%Y-%m-%d")
-        out_dir.mkdir(parents=True, exist_ok=True)
-        path = out_dir / f"frames_{when.strftime('%H%M%S')}.parquet"
         table = pa.Table.from_pylist(self._buf)
-        pq.write_table(table, path, compression="zstd")
+        if self._writer is None:
+            when = dt.datetime.fromtimestamp(self._buf[0]["ts"])
+            out_dir = self.data_dir / self.run_label / when.strftime("%Y-%m-%d")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / f"frames_{when.strftime('%H%M%S')}.parquet"
+            self._writer = pq.ParquetWriter(path, table.schema, compression="zstd")
+            self._writer_started = self._buf[0]["ts"]
+        self._writer.write_table(table)
         self._buf.clear()
-        self._buf_started = ts
+        self._last_flush = dt.datetime.now().timestamp()
+
+    def _close_writer_locked(self) -> None:
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
+            self._writer_started = None
 
     # --------------------------------------------------------------- incidents
     def log_incident(self, ts: float, stage: str, alert_type: str,
@@ -165,6 +180,10 @@ class FrameStore:
             self._active_run = None
 
     def close(self) -> None:
-        self.flush()
         with self._lock:
+            if getattr(self, "_closed", False):
+                return
+            self._write_buf_locked()
+            self._close_writer_locked()
             self._db.close()
+            self._closed = True
