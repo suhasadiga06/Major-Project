@@ -1,6 +1,20 @@
 __pycache__/
 *.pyc
 venv/
+.venv/
 *.log
 .env
 *.swp
+
+# captured / generated data
+data/**/*.parquet
+data/**/*.pcap
+data/**/*.csv
+data/*.db
+data/*.db-journal
+!data/**/.gitkeep
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store

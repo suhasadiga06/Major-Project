@@ -1,0 +1,54 @@
+# GridShield IDS — single source of truth.
+# Read by the IDS AND every attack script. An IP change is a one-line edit here.
+# See docs/detection-design.md and plc-config/README.md.
+
+plc:
+  ip: "REPLACE_ME"        # TODO: `hostname -I` on the Pi (college WiFi / GAT-Connect)
+  port: 502
+  unit_id: 1              # TODO: confirm in OpenPLC Settings
+  coil_ssr: 0             # %QX0.0  SSR_Control  (R/W)  -- the attack target
+  hr_heartbeat: 0         # %QW0    Heartbeat    (R)    -- free-running 0..30000
+
+network:
+  ids_host: "REPLACE_ME"        # this laptop's IP on GAT-Connect
+  allowlist:                    # hosts permitted to WRITE the PLC (Modbus FC5/FC15)
+    - "REPLACE_ME"              # legitimate master / control script host
+  sniff_interface: "REPLACE_ME" # Npcap interface name (see `python -c "from scapy.all import show_interfaces; show_interfaces()"`)
+  sniff_bpf: "tcp port 502"
+
+serial:
+  arduino:
+    port: "COM5"          # TODO
+    baud: 115200
+  pzem:                   # NOT active until the module responds -- collector stays disabled
+    enabled: false
+    port: "COM6"          # TODO
+    baud: 9600
+    unit_id: 1
+
+frame:
+  rate_hz: 10             # feature-frame assembly rate
+
+# All thresholds below are PLACEHOLDERS -- calibrate from a normal-operation recording
+# (build-order step 4) before trusting Stages 2/3/6.
+thresholds:
+  rpm_running_min: 200
+  rpm_stopped_max: 20
+  rpm_max: 3000
+  rpm_rate_max_per_s: 4000
+  temp_c_min: 0
+  temp_c_max: 60
+  temp_rate_max_per_s: 5
+  heartbeat_rate_min_per_s: 30
+  heartbeat_rate_max_per_s: 70
+  heartbeat_frozen_after_s: 1.0
+  poll_rate_max_per_s: 50
+  write_rate_max_per_s: 5
+  tcp_conns_max: 5
+  tcp_syn_rate_max_per_s: 20
+
+storage:
+  data_dir: "data"
+  db_path: "data/gridshield.db"
+  parquet_rotate_minutes: 60
+  run_label: "normal"    # "normal" | "attacks" -- subdir under data/ for this session
