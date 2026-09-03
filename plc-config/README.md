@@ -44,25 +44,26 @@ deliberately, this is a target):
    not proof it compiles on the Pi), then **Start**.
 5. Verify: `write_coil` to coil 0 toggles the SSR; holding register 0 is incrementing.
 
-## Network — the Pi needs a fixed IP
+## Network — college WiFi (GAT-Connect), no hotspot
 
-GAT-Connect hands out IP addresses by DHCP, and a DHCP address can change (after a reboot, when
-the lease expires, or if another device claims it). That breaks two things in this project:
+Peer-to-peer works on GAT-Connect (SSH and direct Modbus already confirmed), so there is no
+client-isolation problem. The only issue is that the Pi's DHCP address can change on lease
+renewal or reboot, which breaks the Stage 1 source-IP allowlist and the attack scripts'
+hardcoded target.
 
-- The IDS whitelists trusted traffic **by source IP**. If the Pi's IP changes, the whitelist
-  points at the wrong device.
-- The attack scripts connect to a **hardcoded** `PLC_IP:502`.
+Approach (no extra hardware, no hotspot):
 
-Fix — pin the Pi to one address:
+1. **Single source of truth for addresses** — `ids/config.yaml` holds `PLC_IP`, `PLC_PORT`,
+   `ALLOWLIST` (legit master + IDS host), `SERIAL_PZEM`, `SERIAL_ARDUINO`. The IDS **and**
+   every attack script read this file. An IP change is a one-line edit.
+2. **Attempt a static IP on the Pi** in `/etc/dhcpcd.conf`, high in the GAT-Connect subnet
+   (e.g. `.200`+). If campus policy / MAC filtering rejects it, revert to DHCP — step 1 still
+   absorbs the churn.
+3. **Stable hostname** — set the Pi's hostname to `gridshield-plc`. If GAT-Connect passes
+   mDNS, `gridshield-plc.local` resolves without the IP.
+4. **Re-check each lab session** — on the Pi: `hostname -I` → update `ids/config.yaml`, commit.
 
-- **Static IP on the Pi** (no router access needed): set a fixed address in `/etc/dhcpcd.conf`
-  or via `nmcli`. Use an address **outside** the DHCP pool to avoid collisions; on a shared
-  campus network confirm this is permitted.
-- **DHCP reservation** on the router (bind the Pi's MAC to an IP) — cleaner, but needs
-  router-admin access to GAT-Connect.
-
-**Pi static IP: `<TODO: fill in after setting it>`** — this value is the single source of truth
-for the IDS whitelist and the attack scripts.
+**Current `PLC_IP`: `<TODO: fill in>`** (also in `ids/config.yaml` once that exists).
 
 ## PZEM-004T-100A (power sensing) — read by the IDS laptop, not the PLC
 
@@ -79,18 +80,18 @@ All physics-validation sensors terminate at the **IDS laptop**, never at the Pi:
 ```
   PZEM-004T (I/V/P/PF) --UART--> USB-TTL CH340 --USB--> IDS laptop   (pymodbus RTU client)
   W104 speed (digital pulses) --D2--\
-  LM35 temperature -----------A0-----> Arduino Uno --USB--> IDS laptop  (pyserial, "rpm,tempC")
-  Pi (OpenPLC) -------------------- Ethernet/WiFi -------> IDS laptop NIC  (Modbus TCP :502)
+  DHT11 temp + humidity ------D4-----> Arduino Uno --USB--> IDS laptop  (pyserial, CSV)
+  Pi (OpenPLC) -------------------- WiFi (GAT-Connect) --> IDS laptop NIC  (Modbus TCP :502)
 ```
 
 The PZEM speaks Modbus — but **Modbus RTU over its own private serial cable**, which is a
 different thing from the PLC's **Modbus TCP** on the shared network. Physically separate links
 into the IDS laptop:
 
-1. **PZEM serial** (USB-TTL): ground-truth current/voltage/power. Not on the network.
-2. **Arduino serial** (USB): ground-truth motor speed + temperature. Plain CSV, no Modbus.
-   The Uno has only one hardware UART, so it does *not* also poll the PZEM — the PZEM keeps
-   its own adapter. Speed on a Uno interrupt pin; RPM = pulse rate / pulses-per-rev.
+1. **PZEM serial** (USB-TTL): ground-truth current/voltage/power, ~1 Hz. Not on the network.
+2. **Arduino serial** (USB): ground-truth motor speed (W104, ~10 Hz) + temperature (DHT11,
+   ~0.5 Hz, ±2 °C — coarse). Plain CSV `millis,rpm,temp_c,humidity`, no Modbus. The Uno has
+   only one hardware UART, so it does *not* also poll the PZEM — the PZEM keeps its own adapter.
 3. **Network** (laptop NIC ↔ Pi): the Modbus TCP traffic the IDS sniffs/polls to learn the
    commanded coil state and the heartbeat.
 

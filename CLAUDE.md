@@ -16,13 +16,17 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - SSR: Fotek SSR-40DA (3–32VDC control, on/off only — no proportional control; team abandoned speed-control goal, pursuing DO channel + IEC 104 Type 45 (C_SC_NA_1) single command)
 - SSR driver: D4184 N-channel MOSFET module (chosen over PC817 optocoupler / BC547-2N2222 transistor options)
 - RC snubber (0.1µF 400V + 47–100Ω 1–2W) mandatory across SSR AC terminals
-- ADS1115 ADC for sensors (ZMPT101B, SCT-013, LM35), powered from separate bench supply (5V/3.3V/GND) — Pi's onboard 5V sags under load
-- Pi SSH: user "scada", DHCP IP on GAT-Connect network — check via `hostname -I` if SSH fails
+- ADS1115 ADC — was for the abandoned ACS712 current chain; now spare, kept as fallback voltage path (ADS1115 + ZMPT101B). Powered from separate bench supply (5V/3.3V/GND) — Pi's onboard 5V sags under load
+- Temperature sensor is a DHT11 module (digital, on the Arduino), NOT the LM35
+- Pi SSH: user "scada", DHCP IP on GAT-Connect (college WiFi) — check via `hostname -I` if SSH fails; see "## PLC network"
 
 <<<<<<< HEAD
 ## PLC network
-- Pi runs a static IP on GAT-Connect (`<TODO: fill in>`) so the IDS source-IP whitelist and the hardcoded attack-script target stay valid across reboots — see plc-config/README.md
+- Running on college WiFi (GAT-Connect), NOT a mobile hotspot. Peer-to-peer works (SSH + direct Modbus confirmed) so no client-isolation problem; the only issue is DHCP IP churn on lease renewal / reboot.
+- Mitigation: single source of truth for addresses in `ids/config.yaml` (PLC_IP, PLC_PORT, ALLOWLIST, serial ports) read by BOTH the IDS and every attack script — an IP change is a one-line edit. Also attempt a static IP on the Pi (/etc/dhcpcd.conf, high in the subnet e.g. .200+); revert if campus policy blocks it. Set hostname `gridshield-plc`, try `gridshield-plc.local` via mDNS.
+- Re-check each lab session: `hostname -I` on the Pi → update ids/config.yaml.
 - Working OpenPLC program committed at plc-config/gridshield_target.st (baseline target: SSR_Control %QX0.0 / coil 0, Heartbeat %QW0 / holding reg 0); address map + runtime settings in plc-config/README.md
+- Full IDS design: docs/detection-design.md; validity argument + citations: docs/rationale.md
 
 ## Protocol scope
 - Build the full pipeline on Modbus TCP first (target + IDS + attack scripts + physics validation)
@@ -55,10 +59,10 @@ Three independent ground-truth sensors the IDS compares against the commanded co
 - **Next step**: check TX/RX orientation at the module's own JST pins
 
 ### Speed + temperature — Arduino Uno sensor hub
-- W104 speed sensing module — digital pulse output, wired to a Uno interrupt pin (D2/D3); RPM = pulse freq / (pulses-per-rev). Pulses-per-rev TBD (encoder disk slot count / magnet count).
-- LM35 temperature → Uno analog input (A0); use analogReference(INTERNAL) 1.1V for ~0.1°C resolution
-- Uno reads both, streams a plain CSV line ("rpm,tempC") over USB to the IDS laptop (2nd serial port, pyserial). No Modbus on this link.
-- ADS1115 now unused in this path — keep for ZMPT101B voltage sense later if needed
+- W104 speed sensing module — digital pulse output → Uno interrupt pin D2; RPM = pulse freq / (pulses-per-rev), ~10 Hz update. Pulses-per-rev TBD (encoder disk slot count / magnet count).
+- DHT11 module (NOT LM35) → Uno digital pin D4; temp + humidity, ~0.5 Hz max, ±2°C, 1°C resolution, 0–50°C range. Coarse → thermal check (physics sub-check 6d) is supplementary, not primary.
+- Uno streams a CSV line (`millis,rpm,temp_c,humidity`) over USB to the IDS laptop (2nd serial port, pyserial). No Modbus on this link.
+- ADS1115 now unused in this path — keep as fallback voltage path (ADS1115 + ZMPT101B) if PZEM can't be revived
 
 ### IDS-side view
 - Speed/temp/current are BOTH detection anchors AND shown on the IDS's own local dashboard (hmi/ or ids/) — this is the IDS operator view, separate from any SCADA/PLC HMI. The PLC never sees these sensors.
