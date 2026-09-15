@@ -16,7 +16,7 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - SSR: Fotek SSR-40DA (3–32VDC control, on/off only — no proportional control; team abandoned speed-control goal, pursuing DO channel + IEC 104 Type 45 (C_SC_NA_1) single command)
 - SSR driver: D4184 N-channel MOSFET module (chosen over PC817 optocoupler / BC547-2N2222 transistor options)
 - RC snubber (0.1µF 400V + 47–100Ω 1–2W) mandatory across SSR AC terminals
-- ADS1115 ADC — was for the abandoned ACS712 current chain; now spare, kept as fallback voltage path (ADS1115 + ZMPT101B). Powered from separate bench supply (5V/3.3V/GND) — Pi's onboard 5V sags under load
+- Motor: 1HP universal motor, runs permanently unloaded (no mechanical load can be applied in this rig) — current/RPM thresholds should be built around no-load profiles, not nameplate full-load ratings
 - Temperature sensor is a DHT11 module (digital, on the Arduino), NOT the LM35
 - Pi SSH: user "scada", DHCP IP on GAT-Connect (college WiFi) — check via `hostname -I` if SSH fails; see "## PLC network"
 
@@ -37,31 +37,33 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 - Inputs %IX0.0–0.7 = BCM 2,3,4,17,27,22,10,9 (so BCM22/pin15 is an INPUT, %IX0.5)
 - PWM %QW0 = BCM18 (pin 12)
 
-## SSR status: WORKING
+## SSR status: WORKING, GPIO14 (do not move to GPIO27)
 - Originally wired to GPIO22/pin15 — never worked because that pin is an input (%IX0.5)
 - Fixed: moved to GPIO14/pin8 (%QX0.0); confirmed working end-to-end (OpenPLC → GPIO14 → D4184 → SSR → motor)
 - Root cause of the earlier failure was actually the ladder coil bound to the wrong address (%QX0.2), not just the pin
 - SSR/motor also confirmed controllable via direct Modbus TCP coil write (write_coil to coil 0/%QX0.0), independent of ladder logic — being repurposed as the attack/ folder's baseline attack script and as a labeled test case for the IDS's commanded-vs-observed physics-validation check
+- SSR was briefly moved to GPIO27 and driven by a direct RPi.GPIO script (bypassing OpenPLC). Reverted: GPIO27 is `%IX0.4`, an INPUT in this mapping, and — more importantly — a script driving the pin directly defeats the project's whole threat model (Modbus coil writes must actually actuate the physical SSR for the commanded-vs-observed IDS check to mean anything). SSR control MUST go through an OpenPLC output pin/coil, never a bypass script.
 
 ## Physics-validation sensor inputs (all terminate at the IDS laptop, OFF the Modbus TCP surface)
-Three independent ground-truth sensors the IDS compares against the commanded coil state:
+PZEM-004T-100A V4.0 (Modbus-RTU current/voltage) is ABANDONED — never got a response across any baud/address/function-code combination despite confirmed 230V AC at the terminals. Replaced by a single combined Arduino Uno sensor hub, all four sensors confirmed working and reading correctly:
 
-### Current/voltage — PZEM-004T-100A V4.0
-- True RMS current/voltage/power/PF over Modbus-RTU — 4 screw terminals (2 voltage-sense + 2 CT), solid-ring CT (load wire threaded through, not clamped)
-- Original chain SCT-013-000 → ACS712 (30A) → ADS1115 (I2C 0x48) abandoned (ACS712 baseline stuck ~0.5–0.6V instead of VCC/2; wiring continuity was clean)
-- Data path: read directly by the IDS laptop over its OWN USB-TTL CH340 adapter (pymodbus RTU client). NOT bridged through OpenPLC, and NOT through the Arduino (Uno has only 1 hardware UART).
-- Pi + adapter + cable confirmed working via serial loopback test (rules out Pi side)
-- Module still gives ZERO Modbus response across all bauds (4800–115200), addresses (0xF8/0x01/0xFF), function codes (0x03/0x04) — despite 230V AC confirmed at L/N terminals
-- **Next step**: check TX/RX orientation at the module's own JST pins
-
-### Speed + temperature — Arduino Uno sensor hub
-- W104 speed sensing module — digital pulse output → Uno interrupt pin D2; RPM = pulse freq / (pulses-per-rev), ~10 Hz update. Pulses-per-rev TBD (encoder disk slot count / magnet count).
-- DHT11 module (NOT LM35) → Uno digital pin D4; temp + humidity, ~0.5 Hz max, ±2°C, 1°C resolution, 0–50°C range. Coarse → thermal check (physics sub-check 6d) is supplementary, not primary.
-- Uno streams a CSV line (`millis,rpm,temp_c,humidity`) over USB to the IDS laptop (2nd serial port, pyserial). No Modbus on this link.
-- ADS1115 now unused in this path — keep as fallback voltage path (ADS1115 + ZMPT101B) if PZEM can't be revived
+### Arduino Uno sensor hub (voltage + current + temperature + speed)
+- **ZMPT101B** (voltage) — VCC→5V, GND→GND, OUT→A0. AC sense leads across the SSR's load-side (motor-side) terminals, deliberately not mains, so the IDS gets motor-side V+I together as a cross-check on the SSR's actual physical state. `CAL_FACTOR ≈ 657`, validated stable ~226–227V (±0.1V) when running. RMS sampling window widened to 1000 samples (~200ms/10 mains cycles) to smooth jitter. Known unfixed issue: floating node reads ~7–10V (not 0V) when SSR is open — planned fix is a bleeder resistor (~100kΩ–1MΩ, line-voltage rated) across the SSR load-side terminals; deprioritized, don't touch unless asked.
+- **ACS712 20A variant** (current) — VCC→5V, GND→GND, OUT→A1, sensitivity 100 mV/A. In series with the cut Live wire between SSR terminal 2 and motor (neutral untouched, SSR terminals 3/4 are isolated DC control only). Zero-offset auto-calibrated at Arduino startup (500 no-load ADC samples averaged) — a previous unit was faulty (baseline stuck ~0.5–0.6V) and was swapped. No-load current profile: ~0.1–0.13A idle, ~1.2A running, ~2.9A momentary inrush — IDS thresholds should be built around these, not the 6–8A nameplate full-load rating (motor never runs loaded in this rig).
+- **DHT11** (temperature only, humidity intentionally not read) — VCC→**Pi's 3.3V** (not Arduino power), GND tied to both Arduino GND and Pi GND (shared ground required since power and data come from different boards), DATA→Arduino pin 7 (needs 4.7–10kΩ pull-up to VCC if not present on the breakout). Valid range enforced 0–50°C; NaN or out-of-range reads are rejected and the last good value held.
+- **IR slotted-disc speed sensor** (RPM) — VCC→5V, GND→GND, OUT→Arduino pin 3 (interrupt-capable). Pulse-counted on `FALLING` edge, `SLOTS_PER_REV = 1` (adjust if disc has more slots), ISR-debounced (3000µs min between pulses) against SSR-switching EMI. Plausibility ceiling `MAX_PLAUSIBLE_PULSES_PER_SEC = 1000` (~60,000 RPM) — deliberately loose because the unloaded motor's real no-load speed runs *above* its 18,000 RPM rated speed; true no-load RPM still needs clean measurement to retighten this. Real noise rejection is a median-of-3 filter over the last three 1-second pulse counts.
+- All four sampled together and printed as one human-readable Serial line at ~5/sec: `[t=<millis>ms] Voltage: <V> V | Current: <A> A | Temp: <C or "-- (warming up)"> | RPM: <value or "-- (noise, rejected)">`. Sketch lives on the Arduino, not yet consumed downstream — see next steps below.
+- ADS1115 (was for the abandoned ACS712→ADS1115 I2C chain) is unused/spare.
 
 ### IDS-side view
-- Speed/temp/current are BOTH detection anchors AND shown on the IDS's own local dashboard (hmi/ or ids/) — this is the IDS operator view, separate from any SCADA/PLC HMI. The PLC never sees these sensors.
+- Speed/temp/current/voltage are BOTH detection anchors AND shown on the IDS's own local dashboard (hmi/ or ids/) — this is the IDS operator view, separate from any SCADA/PLC HMI. The PLC never sees these sensors.
+
+## Next steps (as of 2026-09-15 handoff)
+Sensor hardware work is DONE — don't touch wiring/calibration further unless asked. Remaining work, in order:
+1. **Arduino → IDS data pipeline** — Arduino currently only prints to Serial, nothing consumes it. Decide physical path (direct to IDS laptop vs. routed through Pi) and build ingestion, likely `pyserial` parsing the labeled Serial line above.
+2. **Commanded-vs-observed physics-validation check** in `ids/` — compare Modbus/OpenPLC-commanded coil state against Arduino-observed physical state. Use the existing direct-Modbus-coil-write script (coil 0) as the first labeled baseline test case, then extend with real sensor data once step 1 is flowing.
+3. **Passive sniffing layer** (scapy/Npcap, source-IP whitelist + function-code checks) on the Windows IDS laptop — planned, not yet built.
+Each item is its own feature branch + PR per the existing workflow (e.g. `feature/arduino-serial-ingest`, `feature/physics-validation`, `feature/passive-sniffing`) — no direct commits to main.
 
 ## CDAC kit notes (secondary path)
 - Tomcat 404 resolved (stale process on 8005/8009/8080 + broken symlink for webapps/RealTimeData)

@@ -10,6 +10,7 @@ numpy>=1.26
 scikit-learn>=1.4       # Stage 7 (Random Forest)
 PyYAML>=6.0             # config.yaml
 streamlit>=1.30         # IDS dashboard (swap for Flask if preferred)
+Flask>=3.0              # hmi/ — custom motor/SSR control dashboard
 
 # dev
 pytest>=8.0

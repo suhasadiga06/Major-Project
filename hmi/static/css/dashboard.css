@@ -1,0 +1,340 @@
+:root {
+  --bg: #10141a;
+  --panel: #171d25;
+  --panel-border: #262e39;
+  --text: #e7ebf1;
+  --text-dim: #8992a3;
+  --text-faint: #5a6273;
+  --accent: #4fd1c5;
+  --accent-dim: #2c9c92;
+  --danger: #d97757;
+  --idle: #3a4353;
+
+  --glow-off: transparent;
+  --glow-on: rgba(79, 209, 197, 0.16);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 2rem 1rem;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 0%, #151b22 0%, var(--bg) 60%);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.mono {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+.panel {
+  width: 100%;
+  max-width: 440px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  padding: 1.75rem 1.75rem 1.5rem;
+  box-shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.6);
+}
+
+.panel__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.panel__title h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.panel__subtitle {
+  margin: 0.3rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  letter-spacing: 0.02em;
+}
+
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.badge__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.badge[data-state="online"] .badge__dot {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-dim);
+}
+
+.badge[data-state="offline"] .badge__dot {
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(217, 119, 87, 0.5);
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.75rem 0 1rem;
+}
+
+.motor {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  overflow: visible;
+}
+
+.motor__glow {
+  fill: var(--glow-off);
+  transition: fill 0.6s ease;
+}
+.panel[data-running="true"] .motor__glow {
+  fill: var(--glow-on);
+}
+
+/* chassis */
+.motor__body {
+  fill: #1c2430;
+  stroke: var(--panel-border);
+  stroke-width: 2;
+}
+
+.motor__fins rect {
+  fill: rgba(0, 0, 0, 0.3);
+}
+
+.motor__endcap {
+  fill: #151b22;
+  stroke: var(--panel-border);
+  stroke-width: 1.5;
+}
+
+.motor__vents line {
+  stroke: #323c4a;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.motor__jbox,
+.motor__jbox-cap {
+  fill: #1c2430;
+  stroke: var(--panel-border);
+  stroke-width: 1.5;
+}
+
+.motor__plate {
+  fill: #12161c;
+  stroke: #2a3240;
+  stroke-width: 1;
+}
+
+.motor__plate-line {
+  stroke: #333d4c;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.motor__foot {
+  fill: #1a212b;
+  stroke: var(--panel-border);
+  stroke-width: 1.5;
+}
+
+.motor__groundline {
+  stroke: #222a35;
+  stroke-width: 1;
+}
+
+/* shaft — diagonal stripes scroll via JS to read as a rotating cylinder in side view */
+.motor__shaft-base {
+  fill: #1a212b;
+  stroke: var(--panel-border);
+  stroke-width: 1.5;
+}
+
+.stripe {
+  fill: var(--idle);
+  transition: fill 0.5s ease;
+}
+.panel[data-running="true"] .stripe {
+  fill: var(--accent-dim);
+}
+
+/* coupling — the clear face-on rotating element */
+.motor__coupling-ring {
+  fill: #1c2430;
+  stroke: var(--panel-border);
+  stroke-width: 2;
+}
+
+.motor__spokes rect {
+  fill: var(--idle);
+  transition: fill 0.5s ease;
+}
+.panel[data-running="true"] .motor__spokes rect {
+  fill: var(--accent-dim);
+}
+
+.motor__hub {
+  fill: #232b38;
+  stroke: var(--panel-border);
+  stroke-width: 2;
+}
+
+.motor__hub-mark {
+  fill: #0d1116;
+}
+
+.motor__blur-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 7;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.panel[data-running="true"] .motor__blur-ring {
+  opacity: 0.35;
+}
+
+.stage__state {
+  margin: 1.1rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-faint);
+  transition: color 0.4s ease;
+}
+
+.panel[data-running="true"] .stage__state {
+  color: var(--accent);
+}
+
+.control {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 0 1.5rem;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0.5rem 0.25rem;
+  color: var(--text);
+}
+
+.toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.toggle__track {
+  position: relative;
+  width: 52px;
+  height: 28px;
+  border-radius: 999px;
+  background: #232b38;
+  border: 1px solid var(--panel-border);
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+
+.toggle[aria-checked="true"] .toggle__track {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}
+
+.toggle__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #cfd6e2;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease;
+}
+
+.toggle[aria-checked="true"] .toggle__thumb {
+  transform: translateX(24px);
+  background: #f4fffd;
+}
+
+.toggle__text {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  min-width: 6.5ch;
+  text-align: left;
+}
+
+.readout {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--panel-border);
+}
+
+.readout__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.readout__label {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+}
+
+.readout__value {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+@media (max-width: 420px) {
+  .panel {
+    padding: 1.4rem;
+  }
+  .motor {
+    max-width: 240px;
+  }
+}
