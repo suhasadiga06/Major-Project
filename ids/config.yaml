@@ -10,15 +10,15 @@ plc:
   hr_heartbeat: 0         # %QW0    Heartbeat    (R)    -- free-running 0..30000
 
 network:
-  ids_host: "REPLACE_ME"        # this laptop's IP on GAT-Connect
+  ids_host: "172.16.9.100"      # this laptop's Wi-Fi IP -- re-check each session, DHCP (same as plc.ip)
   allowlist:                    # hosts permitted to WRITE the PLC (Modbus FC5/FC15)
-    - "REPLACE_ME"              # legitimate master / control script host
-  sniff_interface: "REPLACE_ME" # Npcap interface name (see `python -c "from scapy.all import show_interfaces; show_interfaces()"`)
+    - "172.16.9.100"            # this laptop -- it's currently the only thing writing coil 0 (hmi/), so it's its own "legitimate master" for now
+  sniff_interface: "Wi-Fi"      # this laptop's real Wi-Fi adapter name (Qualcomm QCA9377) -- confirm it's still this if adapters change
   sniff_bpf: "tcp port 502"
 
 serial:
   arduino:
-    port: "COM5"          # TODO
+    port: "COM13"         # Arduino Uno, USB VID:PID=2341:0043 -- re-check if replugged into a different port
     baud: 115200
   pzem:                   # NOT active until the module responds -- collector stays disabled
     enabled: false

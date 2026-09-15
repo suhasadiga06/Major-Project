@@ -40,12 +40,14 @@ class FeatureFrame:
     temp_age: float = float("inf")
     temp_rate: Optional[float] = None         # deg C per second
 
-    # --- independent sensors: PZEM electrical (absent until the module works) ---
+    # --- independent sensors: electrical (Arduino hub: ZMPT101B + ACS712) ---
+    # power_w/pf are not measured by the Arduino sketch (no true power-factor
+    # calc) and stay None unless a collector adds a V*I apparent-power estimate.
     current_a: Optional[float] = None
     voltage_v: Optional[float] = None
     power_w: Optional[float] = None
     pf: Optional[float] = None
-    pzem_age: float = float("inf")
+    pzem_age: float = float("inf")  # name kept for schema stability; PZEM itself is abandoned
 
     # --- network / protocol window stats (rolling ~1 s) ---
     pkt_rate: float = 0.0                     # all Modbus/TCP packets per second

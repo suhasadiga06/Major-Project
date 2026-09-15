@@ -1,0 +1,61 @@
+# attack/
+
+Attack traffic generators against the GridShield target. Run from the Kali
+laptop (or anywhere with network access to the PLC) -- they read
+`ids/config.yaml`, same single source of truth as everything else, and never
+take a target address as an argument.
+
+Every script defaults to a dry run (prints what it would do, touches
+nothing) unless you pass `--yes`. A couple of these physically actuate the
+real SSR/motor -- read the warnings before adding `--yes`.
+
+## `lib.py`
+
+Shared helpers: config loading, a connected `ModbusTcpClient`, and
+`labelled_run()` -- best-effort `attack_runs` bookkeeping (see
+`ids/store.py`'s schema) so a capture is self-labelling. Only works when
+`data/gridshield.db` exists on the machine running the script -- i.e. when
+you run it from the IDS laptop itself. Kali and the IDS laptop don't share a
+filesystem, so a Kali-side run isn't auto-labelled; it prints a notice and
+you correlate by timestamp instead, or run the script from the IDS laptop
+for a properly labelled capture.
+
+## `unauthorized_write.py`
+
+Writes coil 0 (SSR_Control) directly over Modbus TCP -- the baseline
+attack. Identical on the wire to a legitimate command; Stage 1 can only
+catch it by source IP (`network.allowlist` in config.yaml) or, once other
+stages exist, by physics mismatch. Run it from a host NOT in the allowlist
+to actually exercise that check.
+
+**Physically switches the real SSR/motor.** Requires `--yes`.
+
+```
+python attack/unauthorized_write.py --state on
+python attack/unauthorized_write.py --state toggle --count 3 --interval 2 --yes
+```
+
+## `dos_flood.py`
+
+Three modes, all against the configured PLC only:
+
+- `read-flood` -- floods coil-0 reads to exceed `poll_rate_max_per_s`
+  (network-only, doesn't touch the coil). Verified: ~150 reads/s achieved
+  against the real PLC in a 2s test, well past the configured 50/s threshold.
+- `conn-flood` -- opens many concurrent TCP connections to exceed
+  `tcp_conns_max` (network-only). Verified: 15/15 connections opened and
+  held against the real PLC.
+- `write-flood` -- floods coil-0 writes to exceed `write_rate_max_per_s`.
+  **Physically cycles the real SSR/motor** -- rate is hard-capped at 5/s in
+  code regardless of what you ask for, to avoid actually wearing out the
+  relay. Requires `--yes`; not yet run against real hardware (ask before
+  running it).
+
+```
+python attack/dos_flood.py --mode read-flood --yes
+python attack/dos_flood.py --mode conn-flood --connections 20 --yes
+python attack/dos_flood.py --mode write-flood --yes   # physically cycles the SSR
+```
+
+Both flood attacks are ready to exercise Stage 4 (availability/heartbeat)
+once that detector exists -- see `ids/README.md`.

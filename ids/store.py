@@ -17,17 +17,43 @@ call ``FrameStore.append`` and ``FrameStore.log_incident``.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import pathlib
 import sqlite3
 import threading
+import time
+import typing
 from typing import Any, Optional
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .frame import FeatureFrame
+
+_PA_TYPES = {bool: pa.bool_(), int: pa.int64(), float: pa.float64(), str: pa.string()}
+
+
+def _frame_schema() -> pa.Schema:
+    """A fixed Parquet schema derived from FeatureFrame's own type hints.
+
+    Deliberately NOT pa.Table.from_pylist's default schema inference: that
+    infers a batch's schema from whichever values happen to be non-null in
+    it, so an all-None column (e.g. rpm before arduino.py exists, or any
+    field before its collector's first successful reading) gets typed
+    `null`. The next batch with a real value then conflicts with the
+    already-created ParquetWriter's schema and crashes on write. A schema
+    fixed once, from the dataclass itself, is immune to that.
+    """
+    hints = typing.get_type_hints(FeatureFrame)
+    fields = []
+    for f in dataclasses.fields(FeatureFrame):
+        hint = hints[f.name]
+        if typing.get_origin(hint) is typing.Union:
+            hint = next(a for a in typing.get_args(hint) if a is not type(None))
+        fields.append(pa.field(f.name, _PA_TYPES.get(hint, pa.string())))
+    return pa.schema(fields)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS attack_runs (
@@ -81,10 +107,11 @@ class FrameStore:
 
         self.flush_seconds = 30  # cap data lost on a hard kill
 
+        self._schema = _frame_schema()
         self._buf: list[dict] = []
         self._writer: Optional[pq.ParquetWriter] = None
         self._writer_started: Optional[float] = None
-        self._last_flush: float = 0.0
+        self._last_flush: float = time.time()
         self._active_run: Optional[tuple[int, str]] = None  # (id, attack_type)
 
     # ------------------------------------------------------------------ frames
@@ -108,13 +135,13 @@ class FrameStore:
     def _write_buf_locked(self) -> None:
         if not self._buf:
             return
-        table = pa.Table.from_pylist(self._buf)
+        table = pa.Table.from_pylist(self._buf, schema=self._schema)
         if self._writer is None:
             when = dt.datetime.fromtimestamp(self._buf[0]["ts"])
             out_dir = self.data_dir / self.run_label / when.strftime("%Y-%m-%d")
             out_dir.mkdir(parents=True, exist_ok=True)
             path = out_dir / f"frames_{when.strftime('%H%M%S')}.parquet"
-            self._writer = pq.ParquetWriter(path, table.schema, compression="zstd")
+            self._writer = pq.ParquetWriter(path, self._schema, compression="zstd")
             self._writer_started = self._buf[0]["ts"]
         self._writer.write_table(table)
         self._buf.clear()
@@ -154,8 +181,6 @@ class FrameStore:
     # -------------------------------------------------------------- attack runs
     def start_attack_run(self, attack_type: str, params: dict | None = None,
                          notes: str | None = None) -> int:
-        import time
-
         with self._lock:
             cur = self._db.execute(
                 "INSERT INTO attack_runs (attack_type, params, start_ts, notes)"
@@ -168,8 +193,6 @@ class FrameStore:
         return run_id
 
     def end_attack_run(self, run_id: int) -> None:
-        import time
-
         with self._lock:
             self._db.execute(
                 "UPDATE attack_runs SET end_ts = ? WHERE id = ?",

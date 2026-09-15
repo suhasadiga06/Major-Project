@@ -17,13 +17,38 @@ The IDS host software. See [../docs/detection-design.md](../docs/detection-desig
 | `run.py` | Entrypoint: `python -m ids.run` |
 | `dashboard/` | Live view — *section B* |
 
-## Status: section A (skeleton) complete
+## Status: section A complete; section B in progress
 
-`python -m ids.run` runs the loop with **no collectors or detectors registered** —
-it assembles empty frames at 10 Hz and writes them to Parquet, and creates
-`data/gridshield.db` with the schema. That verifies the store and timing.
+`python -m ids.run` now runs `poller.py`, `arduino.py`, `sniffer.py`, and
+Stage 1 (`s1_network.py`, network policy).
 
-Section B adds the real collectors and Stages 1 + 4.
+Verified against real hardware, not mocked:
+* `poller.py` — heartbeat increments at ~50/s matching the 20ms scan cycle,
+  `coil0_cmd` reads correctly.
+* `arduino.py` — all four sensor fields confirmed live over COM13: voltage
+  (~7V floating-node noise with the SSR open, matches the known/documented
+  issue), current (~0.06A idle), temp (stable, realistic drift), RPM
+  (correctly settles to 0.0 once the sketch's ~4-5s warm-up — DHT11 gating +
+  the 3-second RPM median filter — completes; briefly `None` on every
+  (re)connect since opening the serial port resets the Arduino, which is
+  normal Arduino behaviour, not a bug here).
+* Both confirmed together in the full pipeline, writing correctly-typed
+  Parquet frames throughout a 16s run (46 warm-up rows, then 115 stable
+  ones).
+
+**Not yet verified**: `sniffer.py`'s actual packet capture. Its classifier
+logic is unit-tested against synthetic packets (all 8 cases correct — valid
+read/write, unauthorised source, wrong address, bad function code,
+malformed, discrete-input-no-target), and it correctly surfaces a capture
+failure instead of silently doing nothing (see the module docstring for a
+bug that was found and fixed here). But Npcap on this dev machine doesn't
+actually work (`winpcap is not installed`), so live capture needs
+confirming on the real IDS laptop before Stage 1 output can be trusted.
+
+Stage 1 is logic-complete but its "ok" verdicts don't mean much until the
+sniffer's live capture is confirmed — see above.
+
+Next: confirm `sniffer.py` on real Npcap, then Stage 4 (availability).
 
 ## Setup
 

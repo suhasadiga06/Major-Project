@@ -2,9 +2,9 @@
 
     python -m ids.run
 
-Section A: runs the bare pipeline (no collectors/detectors registered yet) so
-the store and loop timing can be exercised. As collectors/detectors land in
-section B, register them in `build()`.
+Section B, in progress: poller.py, arduino.py, sniffer.py, and Stage 1
+(network_policy) are wired in. Stage 4 (availability) is the next detector,
+once it's built.
 """
 from __future__ import annotations
 
@@ -15,18 +15,21 @@ from .pipeline import Pipeline
 
 
 def build() -> Pipeline:
-    collectors: list = []
-    detectors: list = []
+    from .collectors.arduino import ArduinoCollector
+    from .collectors.poller import PollerCollector
+    from .collectors.sniffer import SnifferCollector
+    from .detectors.s1_network import NetworkPolicy
+
+    collectors: list = [
+        PollerCollector(CONFIG),
+        ArduinoCollector(CONFIG),
+        SnifferCollector(CONFIG),
+    ]
+    detectors: list = [NetworkPolicy(CONFIG)]
 
     # --- section B: uncomment as implemented -------------------------------
-    # from .collectors.arduino import ArduinoCollector
-    # from .collectors.sniffer import SnifferCollector
-    # from .collectors.poller import PollerCollector
-    # collectors += [ArduinoCollector(CONFIG), SnifferCollector(CONFIG), PollerCollector(CONFIG)]
-    #
-    # from .detectors.s1_network import NetworkPolicy
     # from .detectors.s4_availability import Availability
-    # detectors += [NetworkPolicy(CONFIG), Availability(CONFIG)]
+    # detectors += [Availability(CONFIG)]
     # ---------------------------------------------------------------------
 
     return Pipeline(CONFIG, collectors=collectors, detectors=detectors)
