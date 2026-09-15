@@ -10,10 +10,10 @@ plc:
   hr_heartbeat: 0         # %QW0    Heartbeat    (R)    -- free-running 0..30000
 
 network:
-  ids_host: "172.16.9.100"      # this laptop's Wi-Fi IP -- re-check each session, DHCP (same as plc.ip)
+  ids_host: "172.16.22.102"     # this laptop's Ethernet IP -- traffic to plc.ip actually routes via Ethernet, not Wi-Fi (verified with Find-NetRoute); re-check each session, DHCP
   allowlist:                    # hosts permitted to WRITE the PLC (Modbus FC5/FC15)
-    - "172.16.9.100"            # this laptop -- it's currently the only thing writing coil 0 (hmi/), so it's its own "legitimate master" for now
-  sniff_interface: "Wi-Fi"      # this laptop's real Wi-Fi adapter name (Qualcomm QCA9377) -- confirm it's still this if adapters change
+    - "172.16.22.102"           # this laptop -- it's currently the only thing writing coil 0 (hmi/), so it's its own "legitimate master" for now
+  sniff_interface: "Ethernet"   # actual route to plc.ip goes via this adapter (Realtek PCIe GbE), NOT Wi-Fi -- verified with `Find-NetRoute -RemoteIPAddress <plc.ip>`; re-check if this laptop's network path changes
   sniff_bpf: "tcp port 502"
 
 serial:
