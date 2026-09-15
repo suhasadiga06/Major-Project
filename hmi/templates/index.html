@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GridShield — Motor Control</title>
+  <title>SCADA Motor Control</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <header class="panel__header">
       <div class="panel__title">
         <h1>SSR / Motor Control</h1>
-        <p class="panel__subtitle">Coil 0 &middot; %QX0.0 &middot; GridShield target{% if mock %} &middot; MOCK MODE{% endif %}</p>
+        <p class="panel__subtitle">Coil 0 &middot; %QX0.0 &middot; PLC target{% if mock %} &middot; MOCK MODE{% endif %}</p>
       </div>
       <div class="badge" id="conn-badge" data-state="unknown">
         <span class="badge__dot"></span>
