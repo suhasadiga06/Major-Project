@@ -3,14 +3,20 @@
 This is the skeleton wiring. Collectors and detectors are registered here as
 they are implemented (section B onward); with empty lists the loop still runs
 and just writes empty frames, which is enough to test the store and timing.
+
+Also keeps the live state (`snapshot()`) that ids/dashboard/server.py polls --
+the dashboard runs in its own thread, so every write here happens under
+`_state_lock` and every read is a shallow copy taken under the same lock.
 """
 from __future__ import annotations
 
 import logging
+import threading
 import time
+from collections import deque
 
 from .collectors.base import Collector
-from .detectors.base import Detector
+from .detectors.base import Detector, Verdict
 from .frame import FeatureFrame
 from .fusion import Fusion
 from .store import FrameStore
@@ -30,6 +36,14 @@ class Pipeline:
         self.period = 1.0 / float(cfg["frame"]["rate_hz"])
         self._running = False
 
+        self._detector_names = {d.stage: d.name for d in self.detectors}
+        self._state_lock = threading.Lock()
+        self._latest_frame: FeatureFrame | None = None
+        self._latest_verdicts: list[Verdict] = []
+        self._recent_incidents: deque[dict] = deque(maxlen=50)
+        self._tick_count = 0
+        self._started_at: float | None = None
+
     def _assemble(self) -> FeatureFrame:
         frame = FeatureFrame(ts=time.time())
         for c in self.collectors:
@@ -43,6 +57,7 @@ class Pipeline:
         for c in self.collectors:
             c.start()
         self._running = True
+        self._started_at = time.time()
         log.info("pipeline up: %d collectors, %d detectors, %.0f Hz",
                  len(self.collectors), len(self.detectors), self.cfg["frame"]["rate_hz"])
         try:
@@ -56,6 +71,7 @@ class Pipeline:
                                 incident.stages, incident.alert_types, incident.confidence,
                                 " [multi-stage]" if incident.multi_stage else "")
                 self.store.append(frame)
+                self._update_state(frame, verdicts, incident)
 
                 next_tick += self.period
                 sleep = next_tick - time.monotonic()
@@ -65,6 +81,51 @@ class Pipeline:
                     next_tick = time.monotonic()  # fell behind; resync
         finally:
             self.stop()
+
+    def _update_state(self, frame: FeatureFrame, verdicts: list[Verdict], incident) -> None:
+        with self._state_lock:
+            self._latest_frame = frame
+            self._latest_verdicts = verdicts
+            self._tick_count += 1
+            if incident:
+                self._recent_incidents.appendleft({
+                    "ts": incident.ts,
+                    "stages": incident.stages,
+                    "alert_types": incident.alert_types,
+                    "confidence": incident.confidence,
+                    "multi_stage": incident.multi_stage,
+                })
+
+    def snapshot(self) -> dict:
+        """Everything ids/dashboard/server.py needs for one /api/status response.
+        Safe to call from another thread at any time, including before run()."""
+        with self._state_lock:
+            frame = self._latest_frame
+            verdicts = list(self._latest_verdicts)
+            incidents = list(self._recent_incidents)
+            tick_count = self._tick_count
+            started_at = self._started_at
+        return {
+            "running": self._running,
+            "started_at": started_at,
+            "uptime_s": (time.time() - started_at) if started_at else 0.0,
+            "tick_count": tick_count,
+            "rate_hz": self.cfg["frame"]["rate_hz"],
+            "frame": frame.to_row() if frame else None,
+            "verdicts": [
+                {
+                    "stage": v.stage,
+                    "name": self._detector_names.get(v.stage, v.stage),
+                    "state": v.state,
+                    "alert_type": v.alert_type,
+                    "confidence": v.confidence,
+                    "evidence": v.evidence,
+                }
+                for v in verdicts
+            ],
+            "incidents": incidents,
+            "collectors": [c.status() for c in self.collectors],
+        }
 
     def stop(self) -> None:
         if getattr(self, "_stopped", False):

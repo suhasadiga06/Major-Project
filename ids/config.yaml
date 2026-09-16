@@ -61,3 +61,8 @@ storage:
   db_path: "data/gridshield.db"
   parquet_rotate_minutes: 60
   run_label: "normal"    # "normal" | "attacks" -- subdir under data/ for this session
+
+dashboard:
+  enabled: true
+  host: "127.0.0.1"   # loopback only -- this is an operator view, not exposed on the LAN
+  port: 5051           # hmi/ uses 5050; keep these distinct if both run at once

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GridShield IDS</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div>
+        <h1>GridShield IDS</h1>
+        <p class="subtitle">Detection pipeline &middot; independent of the SCADA HMI</p>
+      </div>
+      <div class="badge" id="conn-badge" data-state="unknown">
+        <span class="badge__dot"></span>
+        <span class="badge__label">connecting&hellip;</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>Physical / commanded state</h2>
+      <div class="grid" id="sensor-grid"></div>
+    </section>
+
+    <section>
+      <h2>Detection stages</h2>
+      <div class="stages" id="stage-grid"></div>
+    </section>
+
+    <section>
+      <h2>Collectors</h2>
+      <div class="collectors" id="collector-strip"></div>
+    </section>
+
+    <section>
+      <h2>Recent incidents</h2>
+      <div class="incidents">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Stage(s)</th>
+              <th>Alert type(s)</th>
+              <th>Confidence</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="incident-body">
+            <tr><td class="empty" colspan="5">no incidents yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="stats" id="stats">&nbsp;</footer>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

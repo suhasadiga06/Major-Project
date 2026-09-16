@@ -62,6 +62,14 @@ class Collector(abc.ABC):
         out[f"{self.name}_age"] = r.age
         return out
 
+    # ---- for the dashboard -------------------------------------------
+    def status(self) -> dict[str, Any]:
+        """Connectivity view, independent of how a subclass reshapes snapshot()
+        for the frame (e.g. ArduinoCollector renames its age key). Never raises."""
+        with self._lock:
+            r = self._latest
+        return {"name": self.name, "age": r.age, "values": dict(r.values)}
+
     # ---- for subclasses ---------------------------------------------------
     def _publish(self, **values: Any) -> None:
         with self._lock:
