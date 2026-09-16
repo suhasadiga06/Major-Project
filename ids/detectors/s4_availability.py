@@ -1,0 +1,77 @@
+"""Stage 4 -- availability / heartbeat.
+
+Two families of check, both against thresholds in ids/config.yaml, and both
+already fed by collectors verified against real hardware/traffic:
+
+* **Liveness** (from poller.py): the heartbeat register must be
+  incrementing at roughly the PLC's scan rate, and never "frozen" (unchanged
+  for `heartbeat_frozen_after_s`). Catches a hung/crashed/rebooted PLC --
+  frozen is the unambiguous case (confidence 1.0); an out-of-band rate is a
+  softer anomaly (e.g. scan-cycle interference) since the PLC is still
+  visibly running.
+* **Flood/DoS** (from sniffer.py): poll rate, write rate, concurrent TCP
+  connections, and SYN rate, each capped in config.yaml. Catches a
+  read-flood, write-flood, or connection-exhaustion DoS -- exactly what
+  attack/dos_flood.py's three modes are built to trigger.
+
+Like Stage 1, one Verdict per frame -- if several checks fire at once (e.g.
+a flood also disturbs the heartbeat rate), the worst one (by how far past
+its threshold, as a ratio) is reported; `evidence` carries every raw value
+so the others aren't lost.
+
+heartbeat_rate/heartbeat_frozen can be momentarily unreliable right after
+`ids.run` starts (poller.py needs a couple of readings to establish a
+rate) -- frame.py's convention holds here too: a genuinely unavailable
+signal is None, not zero, and this stage skips a check it can't evaluate
+rather than guessing.
+"""
+from __future__ import annotations
+
+from ..frame import FeatureFrame
+from .base import Detector, Verdict
+
+
+class Availability(Detector):
+    stage = "s4"
+    name = "availability"
+
+    def check(self, frame: FeatureFrame) -> Verdict:
+        th = self.th
+        severities: dict[str, float] = {}
+
+        if frame.heartbeat_frozen:
+            severities["heartbeat_frozen"] = 1.0
+
+        if frame.heartbeat_rate is not None:
+            lo, hi = th["heartbeat_rate_min_per_s"], th["heartbeat_rate_max_per_s"]
+            if frame.heartbeat_rate < lo:
+                severities["heartbeat_rate_low"] = (lo - frame.heartbeat_rate) / lo
+            elif frame.heartbeat_rate > hi:
+                severities["heartbeat_rate_high"] = (frame.heartbeat_rate - hi) / hi
+
+        self._over(severities, "poll_flood", frame.poll_rate, th["poll_rate_max_per_s"])
+        self._over(severities, "write_flood", frame.write_rate, th["write_rate_max_per_s"])
+        self._over(severities, "connection_flood", frame.tcp_conns, th["tcp_conns_max"])
+        self._over(severities, "syn_flood", frame.tcp_syn_rate, th["tcp_syn_rate_max_per_s"])
+
+        if not severities:
+            return Verdict.ok(self.stage)
+
+        worst_type, worst_severity = max(severities.items(), key=lambda kv: kv[1])
+        confidence = min(1.0, worst_severity)
+        return Verdict.alert(
+            self.stage,
+            alert_type=worst_type,
+            confidence=confidence,
+            heartbeat_rate=frame.heartbeat_rate,
+            heartbeat_frozen=frame.heartbeat_frozen,
+            poll_rate=frame.poll_rate,
+            write_rate=frame.write_rate,
+            tcp_conns=frame.tcp_conns,
+            tcp_syn_rate=frame.tcp_syn_rate,
+        )
+
+    @staticmethod
+    def _over(severities: dict[str, float], name: str, value: float, limit: float) -> None:
+        if limit > 0 and value > limit:
+            severities[name] = (value - limit) / limit
