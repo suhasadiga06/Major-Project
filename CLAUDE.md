@@ -15,7 +15,9 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 ## Hardware
 - SSR: Fotek SSR-40DA (3–32VDC control, on/off only — no proportional control; team abandoned speed-control goal, pursuing DO channel + IEC 104 Type 45 (C_SC_NA_1) single command)
 - SSR driver: D4184 N-channel MOSFET module (chosen over PC817 optocoupler / BC547-2N2222 transistor options)
-- RC snubber (0.1µF 400V + 47–100Ω 1–2W) mandatory across SSR AC terminals
+- Mains protection: RCCB + MCB installed ahead of the SSR at the mains input — confirmed working (2026-09-16)
+- RC snubber (0.1µF 400V + 47–100Ω 1–2W) and a MOV were on the original design sketch across the SSR AC terminals, but **neither is actually installed** in the build (confirmed 2026-09-16). Earlier notes in this file wrongly stated the snubber as "mandatory" and implied it was fitted — that was inaccurate. Flagging as an unmitigated risk (write-flood attack cycling the SSR fast has no transient suppression right now), not silently re-adding it without being asked.
+- Earth-fault-detection (a "SSR feedback" loop monitoring motor-body earth leakage) also appeared on the original design sketch but was never built — confirmed not implemented (2026-09-16).
 - Motor: 1HP universal motor, runs permanently unloaded (no mechanical load can be applied in this rig) — current/RPM thresholds should be built around no-load profiles, not nameplate full-load ratings
 - Temperature sensor is a DHT11 module (digital, on the Arduino), NOT the LM35
 - Pi SSH: user "scada", DHCP IP on GAT-Connect (college WiFi) — check via `hostname -I` if SSH fails; see "## PLC network"
