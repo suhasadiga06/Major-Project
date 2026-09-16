@@ -1,1 +1,1 @@
-"""GridShield IDS package."""
+"""IDS package."""

@@ -6,7 +6,7 @@ Two stores, chosen for how the data is used later:
   loads straight into pandas/scikit-learn for Stage 7 and the evaluation.
   Files rotate (default hourly) under ``data/<run_label>/<date>/frames_<HH>.parquet``.
 
-* **SQLite** (``data/gridshield.db``) for the low-rate relational records the
+* **SQLite** (``data/ids.db``) for the low-rate relational records the
   dashboard and the report query: incidents, per-stage verdicts, and attack-run
   labels. ``attack_runs`` is what makes captures self-labelling -- an attack
   script opens a run, the store stamps every frame in that window with the

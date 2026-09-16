@@ -1,6 +1,6 @@
-# GridShield IDS (EEEP23605)
+# SCADA IDS (EEEP23605)
 
-SCADA/ICS security project — hardware/SCADA side, built alongside the EEE-dept GridShield team.
+SCADA/ICS security project — hardware/SCADA side, built alongside the EEE-dept team.
 
 ## Architecture
 - Raspberry Pi 3 Model B v1.2 running OpenPLC v3 (Modbus TCP :502) = primary SCADA platform / attack surface
@@ -22,9 +22,9 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 
 ## PLC network
 - Running on college WiFi (GAT-Connect), NOT a mobile hotspot. Peer-to-peer works (SSH + direct Modbus confirmed) so no client-isolation problem; the only issue is DHCP IP churn on lease renewal / reboot.
-- Mitigation: single source of truth for addresses in `ids/config.yaml` (PLC_IP, PLC_PORT, ALLOWLIST, serial ports) read by BOTH the IDS and every attack script — an IP change is a one-line edit. Also attempt a static IP on the Pi (/etc/dhcpcd.conf, high in the subnet e.g. .200+); revert if campus policy blocks it. Set hostname `gridshield-plc`, try `gridshield-plc.local` via mDNS.
+- Mitigation: single source of truth for addresses in `ids/config.yaml` (PLC_IP, PLC_PORT, ALLOWLIST, serial ports) read by BOTH the IDS and every attack script — an IP change is a one-line edit. Also attempt a static IP on the Pi (/etc/dhcpcd.conf, high in the subnet e.g. .200+); revert if campus policy blocks it. Set hostname `scada-plc`, try `scada-plc.local` via mDNS.
 - Re-check each lab session: `hostname -I` on the Pi → update ids/config.yaml.
-- Working OpenPLC program committed at plc-config/gridshield_target.st (baseline target: SSR_Control %QX0.0 / coil 0, Heartbeat %QW0 / holding reg 0); address map + runtime settings in plc-config/README.md
+- Working OpenPLC program committed at plc-config/scada_target.st (baseline target: SSR_Control %QX0.0 / coil 0, Heartbeat %QW0 / holding reg 0); address map + runtime settings in plc-config/README.md
 - Full IDS design: docs/detection-design.md; validity argument + citations: docs/rationale.md
 
 ## Protocol scope

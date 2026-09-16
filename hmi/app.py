@@ -1,7 +1,7 @@
-"""GridShield HMI — motor on/off control dashboard.
+"""SCADA HMI — motor on/off control dashboard.
 
 Talks to the PLC over Modbus TCP (coil 0 / %QX0.0 = SSR_Control), using the
-same ids/config.yaml every other component reads. Run with GRIDSHIELD_MOCK=1
+same ids/config.yaml every other component reads. Run with HMI_MOCK=1
 to drive the UI against a simulated PLC when the bench isn't wired up.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from plc_client import MockPLCClient, PLCClient
 
 app = Flask(__name__)
 
-_MOCK = os.environ.get("GRIDSHIELD_MOCK") == "1"
+_MOCK = os.environ.get("HMI_MOCK") == "1"
 plc = MockPLCClient() if _MOCK else PLCClient()
 
 

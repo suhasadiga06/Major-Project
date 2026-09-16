@@ -1,4 +1,4 @@
-# GridShield IDS — Rationale and Validity
+# SCADA IDS — Rationale and Validity
 
 Why this design is the right one for this project, and how to defend it in the report and viva.
 

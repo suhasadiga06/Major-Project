@@ -23,7 +23,7 @@ filled in (see `plc-config/README.md`).
 ### Without hardware attached
 
 ```
-GRIDSHIELD_MOCK=1 python app.py
+HMI_MOCK=1 python app.py
 ```
 
 Swaps in an in-memory fake PLC so the UI can be developed/demoed without the
@@ -33,5 +33,5 @@ before trusting this against the actual bench.
 ## Files
 
 - `app.py` — Flask routes: `GET /` (dashboard), `GET /api/status`, `POST /api/motor`
-- `plc_client.py` — Modbus TCP wrapper (`PLCClient`) + `MockPLCClient` for `GRIDSHIELD_MOCK=1`
+- `plc_client.py` — Modbus TCP wrapper (`PLCClient`) + `MockPLCClient` for `HMI_MOCK=1`
 - `templates/index.html`, `static/` — the dashboard itself

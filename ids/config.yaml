@@ -1,4 +1,4 @@
-# GridShield IDS — single source of truth.
+# SCADA IDS — single source of truth.
 # Read by the IDS AND every attack script. An IP change is a one-line edit here.
 # See docs/detection-design.md and plc-config/README.md.
 
@@ -58,7 +58,7 @@ thresholds:
 
 storage:
   data_dir: "data"
-  db_path: "data/gridshield.db"
+  db_path: "data/ids.db"
   parquet_rotate_minutes: 60
   run_label: "normal"    # "normal" | "attacks" -- subdir under data/ for this session
 

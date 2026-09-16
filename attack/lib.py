@@ -36,7 +36,7 @@ def plc_client(cfg: dict | None = None) -> tuple[ModbusTcpClient, dict]:
 def labelled_run(attack_type: str, params: dict | None = None, notes: str | None = None):
     """Best-effort attack_runs bookkeeping (see ids/store.py's schema).
 
-    Only works when `storage.db_path` (data/gridshield.db) is reachable on
+    Only works when `storage.db_path` (data/ids.db) is reachable on
     THIS machine -- i.e. when this script runs on the same laptop as
     `ids.run`. Kali and the IDS laptop are separate machines with no shared
     filesystem, so a Kali-side run is NOT labelled automatically; this

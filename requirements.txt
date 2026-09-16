@@ -1,4 +1,4 @@
-# GridShield IDS — Python dependencies (IDS host, Windows)
+# SCADA IDS — Python dependencies (IDS host, Windows)
 # Python 3.11+ recommended.
 
 pymodbus>=3.6,<4.0      # active poll of coil 0 + heartbeat; also used by attack scripts

@@ -4,7 +4,7 @@ Generated artifacts — **git-ignored** except the `.gitkeep` files (see `.gitig
 
 | Path | Content |
 |---|---|
-| `gridshield.db` | SQLite — incidents, stage verdicts, attack-run labels |
+| `ids.db` | SQLite — incidents, stage verdicts, attack-run labels |
 | `normal/<date>/frames_*.parquet` | feature-frame stream recorded during normal operation |
 | `attacks/<date>/frames_*.parquet` | feature-frame stream recorded during attack runs |
 

@@ -1,6 +1,6 @@
-# GridShield IDS — Detection Pipeline Design
+# SCADA IDS — Detection Pipeline Design
 
-Multi-stage intrusion detection for the GridShield Modbus/OpenPLC testbed (one SSR-driven
+Multi-stage intrusion detection for the SCADA Modbus/OpenPLC testbed (one SSR-driven
 motor load). The IDS fuses **passive Modbus TCP monitoring** with an **independent physical
 view** of the motor (current/voltage/power, shaft speed, temperature) and runs seven
 detection stages over the combined stream.
@@ -21,7 +21,7 @@ The validity argument and literature are in [rationale.md](rationale.md).
 
 | Element | Detail |
 |---|---|
-| **Target PLC** | Raspberry Pi 3B + OpenPLC v3, Modbus TCP :502. Program: [`plc-config/gridshield_target.st`](../plc-config/gridshield_target.st). Coil 0 = `SSR_Control` (BCM14 → D4184 → Fotek SSR-40DA → motor, on/off only). Holding register 0 = free-running `Heartbeat`. |
+| **Target PLC** | Raspberry Pi 3B + OpenPLC v3, Modbus TCP :502. Program: [`plc-config/scada_target.st`](../plc-config/scada_target.st). Coil 0 = `SSR_Control` (BCM14 → D4184 → Fotek SSR-40DA → motor, on/off only). Holding register 0 = free-running `Heartbeat`. |
 | **IDS host** | Windows laptop. Python: `pymodbus` (active poll), `scapy` + Npcap (passive sniff), `scikit-learn` (Stage 7), dashboard. |
 | **Independent sensors** | All terminate at the IDS host, **off** the Modbus TCP path. |
 | &nbsp;&nbsp;• Current / voltage / power | PZEM-004T-100A V4.0 → own USB-TTL CH340 adapter → IDS host. I, V, P, PF at **~1 Hz** (module hardware limit). *Bring-up in progress — see §10.* |
@@ -243,8 +243,8 @@ Approach (no extra hardware, no hotspot):
 2. **Try a static IP on the Pi** in `/etc/dhcpcd.conf`, using an address high in the
    GAT-Connect subnet (e.g. `.200`+) to reduce collision odds. If campus policy or MAC
    filtering rejects it, revert to DHCP — the config file in step 1 still contains the churn.
-3. **Stable hostname.** Set the Pi's hostname to `gridshield-plc`. If GAT-Connect passes
-   mDNS, `gridshield-plc.local` resolves without knowing the IP; if not, fall back to the
+3. **Stable hostname.** Set the Pi's hostname to `scada-plc`. If GAT-Connect passes
+   mDNS, `scada-plc.local` resolves without knowing the IP; if not, fall back to the
    config file.
 4. **Re-check procedure.** On the Pi: `hostname -I`. Update `ids/config.yaml`, commit. Do
    this at the start of each lab session until a static IP sticks.
@@ -277,7 +277,7 @@ attack/
   unauth_write.py  recon.py  dos.py  replay.py  fdia.py  stealth.py  physical_desync.py
   run_suite.py
 sensor-hub/
-  gridshield_hub.ino          # W104 on D2 (interrupt), DHT11 on D4, CSV over USB
+  sensor_hub.ino               # W104 on D2 (interrupt), DHT11 on D4, CSV over USB
 data/
   normal/          attacks/   # large captures gitignored or released as the dataset
 docs/

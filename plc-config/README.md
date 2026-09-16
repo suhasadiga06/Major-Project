@@ -1,10 +1,10 @@
 # plc-config
 
-OpenPLC v3 configuration for the GridShield IDS target (Raspberry Pi 3B v1.2, Modbus TCP :502).
+OpenPLC v3 configuration for the SCADA IDS target (Raspberry Pi 3B v1.2, Modbus TCP :502).
 
 ## Program
 
-`gridshield_target.st` — the working baseline target program. Confirmed end-to-end:
+`scada_target.st` — the working baseline target program. Confirmed end-to-end:
 OpenPLC → GPIO14 → D4184 → SSR → motor, and via direct Modbus TCP `write_coil` to coil 0.
 
 The program is intentionally minimal. `SSR_Control` is **never written by the PLC program** —
@@ -40,7 +40,7 @@ deliberately, this is a target):
 1. **Settings → Hardware**: layer = **Raspberry Pi**. This is what activates the GPIO map above.
 2. **Settings**: enable the **Modbus TCP server** (port 502). Note the slave/unit ID.
 3. **Settings**: enable **"Start OpenPLC in RUN mode"** on boot so it survives a power cycle.
-4. **Programs**: upload `gridshield_target.st`, **compile on the Pi** (compiling on a laptop is
+4. **Programs**: upload `scada_target.st`, **compile on the Pi** (compiling on a laptop is
    not proof it compiles on the Pi), then **Start**.
 5. Verify: `write_coil` to coil 0 toggles the SSR; holding register 0 is incrementing.
 
@@ -59,8 +59,8 @@ Approach (no extra hardware, no hotspot):
 2. **Attempt a static IP on the Pi** in `/etc/dhcpcd.conf`, high in the GAT-Connect subnet
    (e.g. `.200`+). If campus policy / MAC filtering rejects it, revert to DHCP — step 1 still
    absorbs the churn.
-3. **Stable hostname** — set the Pi's hostname to `gridshield-plc`. If GAT-Connect passes
-   mDNS, `gridshield-plc.local` resolves without the IP.
+3. **Stable hostname** — set the Pi's hostname to `scada-plc`. If GAT-Connect passes
+   mDNS, `scada-plc.local` resolves without the IP.
 4. **Re-check each lab session** — on the Pi: `hostname -I` → update `ids/config.yaml`, commit.
 
 **Current `PLC_IP`: `<TODO: fill in>`** (also in `ids/config.yaml` once that exists).

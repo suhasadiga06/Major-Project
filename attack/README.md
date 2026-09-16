@@ -1,6 +1,6 @@
 # attack/
 
-Attack traffic generators against the GridShield target. Run from the Kali
+Attack traffic generators against the PLC target. Run from the Kali
 laptop (or anywhere with network access to the PLC) -- they read
 `ids/config.yaml`, same single source of truth as everything else, and never
 take a target address as an argument.
@@ -14,7 +14,7 @@ real SSR/motor -- read the warnings before adding `--yes`.
 Shared helpers: config loading, a connected `ModbusTcpClient`, and
 `labelled_run()` -- best-effort `attack_runs` bookkeeping (see
 `ids/store.py`'s schema) so a capture is self-labelling. Only works when
-`data/gridshield.db` exists on the machine running the script -- i.e. when
+`data/ids.db` exists on the machine running the script -- i.e. when
 you run it from the IDS laptop itself. Kali and the IDS laptop don't share a
 filesystem, so a Kali-side run isn't auto-labelled; it prints a notice and
 you correlate by timestamp instead, or run the script from the IDS laptop
