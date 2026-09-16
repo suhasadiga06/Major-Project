@@ -39,6 +39,15 @@ thresholds:
   temp_c_min: 0
   temp_c_max: 60
   temp_rate_max_per_s: 5
+  # current_a: no-load profile from CLAUDE.md is ~0.1-0.13A idle, ~1.2A
+  # running, ~2.9A momentary inrush -- ceiling set well above inrush until
+  # a real recording tightens it.
+  current_a_max: 5.0
+  # voltage_v: ZMPT101B reads the SSR's load (motor) side, so OFF is a
+  # floating ~7-10V (known unfixed issue, see CLAUDE.md), not 0 -- floor is
+  # set below that noise floor, not at 0.
+  voltage_v_min: 3.0
+  voltage_v_max: 250.0
   heartbeat_rate_min_per_s: 30
   heartbeat_rate_max_per_s: 70
   heartbeat_frozen_after_s: 1.0
