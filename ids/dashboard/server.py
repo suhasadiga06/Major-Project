@@ -1,4 +1,4 @@
-"""GridShield IDS dashboard -- the IDS operator view.
+"""SCADA IDS dashboard -- the IDS operator view.
 
 Deliberately separate from hmi/ (that's the SCADA/PLC control view). This
 one is read-only: it polls Pipeline.snapshot() and shows what the detection

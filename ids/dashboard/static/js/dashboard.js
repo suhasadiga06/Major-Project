@@ -1,23 +1,32 @@
 const POLL_MS = 1000;
 const STALE_S = 5; // a card past this age reads dim, not necessarily wrong
+const HISTORY_LEN = 40;
 
 const STAGE_ORDER = ["s1", "s2", "s3", "s4"];
 
-const SENSORS = [
-  { key: "voltage_v", ageKey: "pzem_age", label: "Voltage", unit: "V", digits: 1 },
-  { key: "current_a", ageKey: "pzem_age", label: "Current", unit: "A", digits: 2 },
-  { key: "temp_c", ageKey: "temp_age", label: "Temperature", unit: "°C", digits: 1 },
-  { key: "rpm", ageKey: "rpm_age", label: "RPM", unit: "", digits: 0 },
-  { key: "heartbeat_rate", ageKey: null, label: "Heartbeat", unit: "/s", digits: 1 },
-  { key: "coil0_cmd", ageKey: "coil0_cmd_age", label: "SSR commanded", unit: "", digits: null },
+const KPIS = [
+  { key: "voltage_v", ageKey: "pzem_age", label: "Voltage", unit: "V", digits: 1, spark: true },
+  { key: "current_a", ageKey: "pzem_age", label: "Current", unit: "A", digits: 2, spark: true },
+  { key: "temp_c", ageKey: "temp_age", label: "Temperature", unit: "°C", digits: 1, spark: true },
+  { key: "rpm", ageKey: "rpm_age", label: "RPM", unit: "", digits: 0, spark: true },
+  { key: "heartbeat_rate", ageKey: null, label: "Heartbeat", unit: "/s", digits: 1, spark: false },
+  { key: "coil0_cmd", ageKey: "coil0_cmd_age", label: "SSR commanded", unit: "", digits: null, spark: false },
 ];
 
+const history = Object.fromEntries(KPIS.filter((k) => k.spark).map((k) => [k.key, []]));
+
 const connBadge = document.getElementById("conn-badge");
-const sensorGrid = document.getElementById("sensor-grid");
+const clockEl = document.getElementById("clock");
+const kpiGrid = document.getElementById("kpi-grid");
 const stageGrid = document.getElementById("stage-grid");
+const statusBanner = document.getElementById("status-banner");
+const statusBannerTitle = document.getElementById("status-banner-title");
+const statusBannerDetail = document.getElementById("status-banner-detail");
 const collectorStrip = document.getElementById("collector-strip");
 const incidentBody = document.getElementById("incident-body");
-const stats = document.getElementById("stats");
+const statFrames = document.getElementById("stat-frames");
+const statRate = document.getElementById("stat-rate");
+const statUptime = document.getElementById("stat-uptime");
 
 function fmtAge(age) {
   if (age === null || age === undefined) return "";
@@ -26,37 +35,86 @@ function fmtAge(age) {
   return `${(age / 60).toFixed(1)}m ago`;
 }
 
-function fmtValue(sensor, value) {
+function fmtValue(kpi, value) {
   if (value === null || value === undefined) return "—";
-  if (sensor.digits === null) return value ? "ON" : "OFF";
-  return `${value.toFixed(sensor.digits)}${sensor.unit ? " " + sensor.unit : ""}`;
+  if (kpi.digits === null) return value ? "ON" : "OFF";
+  return `${value.toFixed(kpi.digits)}${kpi.unit ? " " + kpi.unit : ""}`;
 }
 
-function renderSensors(frame) {
-  sensorGrid.innerHTML = "";
-  for (const sensor of SENSORS) {
-    const value = frame ? frame[sensor.key] : null;
-    const age = frame && sensor.ageKey ? frame[sensor.ageKey] : null;
+function sparkline(points) {
+  const w = 64;
+  const h = 24;
+  const clean = points.filter((p) => p !== null && p !== undefined && Number.isFinite(p));
+  if (clean.length < 2) return "";
+  const min = Math.min(...clean);
+  const max = Math.max(...clean);
+  const span = max - min || 1;
+  const step = w / (points.length - 1);
+  let x = 0;
+  const coords = points.map((p) => {
+    const px = x;
+    x += step;
+    if (p === null || p === undefined || !Number.isFinite(p)) return null;
+    const py = h - 2 - ((p - min) / span) * (h - 4);
+    return [px, py];
+  });
+  const segments = [];
+  let seg = [];
+  for (const c of coords) {
+    if (c === null) {
+      if (seg.length > 1) segments.push(seg);
+      seg = [];
+    } else {
+      seg.push(c);
+    }
+  }
+  if (seg.length > 1) segments.push(seg);
+  const paths = segments
+    .map((s) => `<polyline points="${s.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")}" />`)
+    .join("");
+  return `<svg class="kpi__spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+}
+
+function pushHistory(frame) {
+  for (const key of Object.keys(history)) {
+    const value = frame ? frame[key] : null;
+    history[key].push(value === undefined ? null : value);
+    if (history[key].length > HISTORY_LEN) history[key].shift();
+  }
+}
+
+function renderKpis(frame) {
+  kpiGrid.innerHTML = "";
+  for (const kpi of KPIS) {
+    const value = frame ? frame[kpi.key] : null;
+    const age = frame && kpi.ageKey ? frame[kpi.ageKey] : null;
     const stale = age !== null && age !== undefined && age > STALE_S;
 
     const card = document.createElement("div");
-    card.className = "card";
+    card.className = "kpi";
+    const sparkHtml = kpi.spark ? sparkline(history[kpi.key]) : "";
     card.innerHTML = `
-      <div class="card__label">${sensor.label}</div>
-      <div class="card__value${stale || value === null ? " stale" : ""}">${fmtValue(sensor, value)}</div>
-      <div class="card__age">${age !== null && age !== undefined ? fmtAge(age) : ""}</div>
+      <div class="kpi__label">${kpi.label}</div>
+      <div class="kpi__row">
+        <div class="kpi__value${stale || value === null ? " stale" : ""}">${fmtValue(kpi, value)}</div>
+        ${sparkHtml}
+      </div>
+      <div class="kpi__age">${age !== null && age !== undefined ? fmtAge(age) : ""}</div>
     `;
-    sensorGrid.appendChild(card);
+    kpiGrid.appendChild(card);
   }
 }
 
 function renderStages(verdicts) {
   stageGrid.innerHTML = "";
   const byStage = Object.fromEntries((verdicts || []).map((v) => [v.stage, v]));
+  let alerting = 0;
 
   for (const stage of STAGE_ORDER) {
     const v = byStage[stage];
     const state = v ? v.state : "skip";
+    if (state === "alert") alerting += 1;
+
     const card = document.createElement("div");
     card.className = "stage-card";
     card.dataset.state = state;
@@ -65,7 +123,9 @@ function renderStages(verdicts) {
     if (v && v.state === "alert") {
       detail = `${v.alert_type} &middot; confidence ${(v.confidence * 100).toFixed(0)}%`;
     } else if (v && v.state === "skip") {
-      detail = v.evidence && v.evidence.why ? v.evidence.why : "no data yet";
+      detail = v.evidence && v.evidence.why ? v.evidence.why : "No data yet";
+    } else if (v && v.state === "ok") {
+      detail = "Nominal";
     }
 
     card.innerHTML = `
@@ -80,26 +140,52 @@ function renderStages(verdicts) {
     `;
     stageGrid.appendChild(card);
   }
+
+  return alerting;
+}
+
+function renderStatusBanner(alerting, running) {
+  if (!running) {
+    statusBanner.dataset.state = "unknown";
+    statusBannerTitle.textContent = "Pipeline not running";
+    statusBannerDetail.textContent = "";
+    return;
+  }
+  if (alerting > 0) {
+    statusBanner.dataset.state = "alert";
+    statusBannerTitle.textContent = `${alerting} stage${alerting > 1 ? "s" : ""} alerting`;
+    statusBannerDetail.textContent = "Check the incident log below.";
+  } else {
+    statusBanner.dataset.state = "ok";
+    statusBannerTitle.textContent = "All systems normal";
+    statusBannerDetail.textContent = "No active alerts across any stage.";
+  }
 }
 
 function renderCollectors(collectors) {
   collectorStrip.innerHTML = "";
-  for (const c of collectors || []) {
+  if (!collectors || collectors.length === 0) {
+    collectorStrip.innerHTML = '<div class="collector-row"><span class="collector-row__age">none registered</span></div>';
+    return;
+  }
+  for (const c of collectors) {
     const online = c.age !== null && c.age !== undefined && c.age < STALE_S;
-    const badge = document.createElement("div");
-    badge.className = "badge";
-    badge.dataset.state = online ? "online" : "offline";
-    badge.innerHTML = `
-      <span class="badge__dot"></span>
-      <span class="badge__label">${c.name} &middot; ${online ? fmtAge(c.age) : "no data"}</span>
+    const row = document.createElement("div");
+    row.className = "collector-row";
+    row.innerHTML = `
+      <span class="badge" data-state="${online ? "online" : "offline"}" style="border:none; padding:0; background:none;">
+        <span class="badge__dot"></span>
+        <span class="collector-row__name">${c.name}</span>
+      </span>
+      <span class="collector-row__age">${online ? fmtAge(c.age) : "no data"}</span>
     `;
-    collectorStrip.appendChild(badge);
+    collectorStrip.appendChild(row);
   }
 }
 
 function renderIncidents(incidents) {
   if (!incidents || incidents.length === 0) {
-    incidentBody.innerHTML = '<tr><td class="empty" colspan="5">no incidents yet</td></tr>';
+    incidentBody.innerHTML = '<tr><td class="empty" colspan="5">No incidents yet</td></tr>';
     return;
   }
   incidentBody.innerHTML = incidents
@@ -118,6 +204,10 @@ function renderIncidents(incidents) {
     .join("");
 }
 
+function tickClock() {
+  clockEl.textContent = new Date().toLocaleTimeString();
+}
+
 async function poll() {
   try {
     const res = await fetch("/api/status", { cache: "no-store" });
@@ -127,17 +217,23 @@ async function poll() {
     connBadge.dataset.state = "online";
     connBadge.querySelector(".badge__label").textContent = data.running ? "running" : "stopped";
 
-    renderSensors(data.frame);
-    renderStages(data.verdicts);
+    pushHistory(data.frame);
+    renderKpis(data.frame);
+    const alerting = renderStages(data.verdicts);
+    renderStatusBanner(alerting, data.running);
     renderCollectors(data.collectors);
     renderIncidents(data.incidents);
 
-    stats.textContent = `${data.tick_count} frames · ${data.rate_hz} Hz · up ${(data.uptime_s / 60).toFixed(1)} min`;
+    statFrames.textContent = data.tick_count.toLocaleString();
+    statRate.textContent = `${data.rate_hz} Hz`;
+    statUptime.textContent = `${(data.uptime_s / 60).toFixed(1)} min`;
   } catch (err) {
     connBadge.dataset.state = "offline";
     connBadge.querySelector(".badge__label").textContent = "disconnected";
   }
 }
 
+tickClock();
+setInterval(tickClock, 1000);
 poll();
 setInterval(poll, POLL_MS);

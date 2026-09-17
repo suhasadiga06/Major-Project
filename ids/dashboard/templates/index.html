@@ -3,38 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GridShield IDS</title>
+  <title>SCADA IDS</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
 <body>
   <div class="wrap">
     <header class="top">
-      <div>
-        <h1>GridShield IDS</h1>
-        <p class="subtitle">Detection pipeline &middot; independent of the SCADA HMI</p>
+      <div class="top__title">
+        <h1>SCADA IDS</h1>
+        <p class="subtitle">Detection pipeline &middot; live operator view</p>
       </div>
-      <div class="badge" id="conn-badge" data-state="unknown">
-        <span class="badge__dot"></span>
-        <span class="badge__label">connecting&hellip;</span>
+      <div class="top__meta">
+        <div class="badge" id="conn-badge" data-state="unknown">
+          <span class="badge__dot"></span>
+          <span class="badge__label">connecting&hellip;</span>
+        </div>
+        <div class="clock" id="clock">&mdash;</div>
       </div>
     </header>
 
-    <section>
-      <h2>Physical / commanded state</h2>
-      <div class="grid" id="sensor-grid"></div>
-    </section>
+    <section class="kpis" id="kpi-grid" aria-label="Physical and commanded state"></section>
 
-    <section>
-      <h2>Detection stages</h2>
-      <div class="stages" id="stage-grid"></div>
-    </section>
+    <div class="main-grid">
+      <section class="panel">
+        <h2>Detection stages</h2>
+        <div class="stages" id="stage-grid"></div>
+      </section>
 
-    <section>
-      <h2>Collectors</h2>
-      <div class="collectors" id="collector-strip"></div>
-    </section>
+      <section class="panel panel--side">
+        <h2>System status</h2>
+        <div class="status-banner" id="status-banner" data-state="unknown">
+          <div class="status-banner__title" id="status-banner-title">&mdash;</div>
+          <div class="status-banner__detail" id="status-banner-detail"></div>
+        </div>
 
-    <section>
+        <h3>Collectors</h3>
+        <div class="collectors" id="collector-strip"></div>
+
+        <h3>Pipeline</h3>
+        <dl class="quick-stats" id="quick-stats">
+          <div><dt>Frames processed</dt><dd id="stat-frames">&mdash;</dd></div>
+          <div><dt>Sample rate</dt><dd id="stat-rate">&mdash;</dd></div>
+          <div><dt>Uptime</dt><dd id="stat-uptime">&mdash;</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="panel">
       <h2>Recent incidents</h2>
       <div class="incidents">
         <table>
@@ -48,13 +63,13 @@
             </tr>
           </thead>
           <tbody id="incident-body">
-            <tr><td class="empty" colspan="5">no incidents yet</td></tr>
+            <tr><td class="empty" colspan="5">No incidents yet</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <footer class="stats" id="stats">&nbsp;</footer>
+    <footer class="footer">Independent of the PLC control HMI &mdash; read-only, never writes to the PLC.</footer>
   </div>
 
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
