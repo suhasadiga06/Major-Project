@@ -19,9 +19,9 @@ const connBadge = document.getElementById("conn-badge");
 const clockEl = document.getElementById("clock");
 const kpiGrid = document.getElementById("kpi-grid");
 const stageGrid = document.getElementById("stage-grid");
-const statusBanner = document.getElementById("status-banner");
-const statusBannerTitle = document.getElementById("status-banner-title");
-const statusBannerDetail = document.getElementById("status-banner-detail");
+const heroRingValue = document.getElementById("hero-ring-value");
+const heroTitle = document.getElementById("hero-title");
+const heroSub = document.getElementById("hero-sub");
 const collectorStrip = document.getElementById("collector-strip");
 const incidentBody = document.getElementById("incident-body");
 const statFrames = document.getElementById("stat-frames");
@@ -120,12 +120,16 @@ function renderStages(verdicts) {
     card.dataset.state = state;
 
     let detail = "";
+    let barPct = 0;
     if (v && v.state === "alert") {
       detail = `${v.alert_type} &middot; confidence ${(v.confidence * 100).toFixed(0)}%`;
+      barPct = Math.max(4, v.confidence * 100);
     } else if (v && v.state === "skip") {
       detail = v.evidence && v.evidence.why ? v.evidence.why : "No data yet";
+      barPct = 0;
     } else if (v && v.state === "ok") {
       detail = "Nominal";
+      barPct = 100;
     }
 
     card.innerHTML = `
@@ -137,6 +141,7 @@ function renderStages(verdicts) {
         <div class="stage-card__state">${state}</div>
       </div>
       <div class="stage-card__detail">${detail}</div>
+      <div class="stage-card__bar-track"><div class="stage-card__bar-fill" style="width:${barPct}%"></div></div>
     `;
     stageGrid.appendChild(card);
   }
@@ -144,21 +149,24 @@ function renderStages(verdicts) {
   return alerting;
 }
 
-function renderStatusBanner(alerting, running) {
+function renderHero(alerting, running) {
   if (!running) {
-    statusBanner.dataset.state = "unknown";
-    statusBannerTitle.textContent = "Pipeline not running";
-    statusBannerDetail.textContent = "";
+    heroRingValue.dataset.state = "";
+    heroTitle.textContent = "—";
+    heroTitle.dataset.state = "";
+    heroSub.textContent = "Pipeline not running";
     return;
   }
   if (alerting > 0) {
-    statusBanner.dataset.state = "alert";
-    statusBannerTitle.textContent = `${alerting} stage${alerting > 1 ? "s" : ""} alerting`;
-    statusBannerDetail.textContent = "Check the incident log below.";
+    heroRingValue.dataset.state = "alert";
+    heroTitle.dataset.state = "alert";
+    heroTitle.textContent = "ALERT";
+    heroSub.textContent = `${alerting} of ${STAGE_ORDER.length} stage${alerting > 1 ? "s" : ""} alerting`;
   } else {
-    statusBanner.dataset.state = "ok";
-    statusBannerTitle.textContent = "All systems normal";
-    statusBannerDetail.textContent = "No active alerts across any stage.";
+    heroRingValue.dataset.state = "ok";
+    heroTitle.dataset.state = "ok";
+    heroTitle.textContent = "OK";
+    heroSub.textContent = "All systems normal";
   }
 }
 
@@ -220,7 +228,7 @@ async function poll() {
     pushHistory(data.frame);
     renderKpis(data.frame);
     const alerting = renderStages(data.verdicts);
-    renderStatusBanner(alerting, data.running);
+    renderHero(alerting, data.running);
     renderCollectors(data.collectors);
     renderIncidents(data.incidents);
 

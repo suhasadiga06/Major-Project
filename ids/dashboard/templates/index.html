@@ -24,17 +24,18 @@
 
     <section class="kpis" id="kpi-grid" aria-label="Physical and commanded state"></section>
 
-    <div class="main-grid">
-      <section class="panel">
-        <h2>Detection stages</h2>
-        <div class="stages" id="stage-grid"></div>
-      </section>
-
-      <section class="panel panel--side">
+    <div class="hero-grid">
+      <section class="panel hero">
         <h2>System status</h2>
-        <div class="status-banner" id="status-banner" data-state="unknown">
-          <div class="status-banner__title" id="status-banner-title">&mdash;</div>
-          <div class="status-banner__detail" id="status-banner-detail"></div>
+        <div class="hero__ring-wrap">
+          <svg class="hero__ring" viewBox="0 0 120 120" width="150" height="150" aria-hidden="true">
+            <circle class="hero__ring-track" cx="60" cy="60" r="52"></circle>
+            <circle class="hero__ring-value" id="hero-ring-value" cx="60" cy="60" r="52"></circle>
+          </svg>
+          <div class="hero__ring-label">
+            <div class="hero__ring-title" id="hero-title">&mdash;</div>
+            <div class="hero__ring-sub" id="hero-sub"></div>
+          </div>
         </div>
 
         <h3>Collectors</h3>
@@ -46,6 +47,11 @@
           <div><dt>Sample rate</dt><dd id="stat-rate">&mdash;</dd></div>
           <div><dt>Uptime</dt><dd id="stat-uptime">&mdash;</dd></div>
         </dl>
+      </section>
+
+      <section class="panel">
+        <h2>Detection stages</h2>
+        <div class="stage-list" id="stage-grid"></div>
       </section>
     </div>
 

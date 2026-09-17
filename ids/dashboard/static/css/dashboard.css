@@ -190,18 +190,18 @@ section {
   color: var(--text-muted);
 }
 
-/* ---------- two-column main area ---------- */
+/* ---------- hero grid (status ring + stage list) ---------- */
 
-.main-grid {
+.hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: 1fr 1fr;
   gap: 16px;
   align-items: start;
   margin-bottom: 1.5rem;
 }
 
-@media (max-width: 860px) {
-  .main-grid {
+@media (max-width: 780px) {
+  .hero-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -215,28 +215,83 @@ section {
   margin-bottom: 0;
 }
 
-.panel--side {
+.hero {
   display: flex;
   flex-direction: column;
 }
 
-/* ---------- stage cards ---------- */
+/* ---------- status-hero ring ---------- */
 
-.stages {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+.hero__ring-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0 0.75rem;
 }
 
-@media (max-width: 560px) {
-  .stages { grid-template-columns: 1fr; }
+.hero__ring {
+  transform: rotate(-90deg);
+}
+
+.hero__ring-track {
+  fill: none;
+  stroke: var(--surface-muted);
+  stroke-width: 10;
+}
+
+.hero__ring-value {
+  fill: none;
+  stroke: var(--idle);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-dasharray: 326.7;
+  stroke-dashoffset: 0;
+  transition: stroke 0.3s ease, stroke-dashoffset 0.3s ease;
+}
+
+.hero__ring-value[data-state="ok"] { stroke: var(--success); }
+.hero__ring-value[data-state="alert"] { stroke: var(--danger); }
+
+.hero__ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 1.5rem;
+}
+
+.hero__ring-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.hero__ring-title[data-state="ok"] { color: var(--success); }
+.hero__ring-title[data-state="alert"] { color: var(--danger); }
+
+.hero__ring-sub {
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+/* ---------- stage list (vertical, with confidence bar) ---------- */
+
+.stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .stage-card {
   border: 1px solid var(--border);
   border-left: 3px solid var(--idle);
   border-radius: var(--radius-sm);
-  padding: 0.8rem 0.9rem;
+  padding: 0.75rem 0.9rem;
   background: var(--surface-muted);
   transition: border-color 0.25s ease, background 0.25s ease;
 }
@@ -297,38 +352,24 @@ section {
   min-height: 1.1em;
 }
 
-/* ---------- status banner (side panel) ---------- */
-
-.status-banner {
-  border-radius: var(--radius-sm);
-  padding: 0.85rem 1rem;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
+.stage-card__bar-track {
+  margin-top: 0.55rem;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
 }
 
-.status-banner[data-state="ok"] {
-  background: var(--success-soft);
-  border-color: transparent;
+.stage-card__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--idle);
+  transition: width 0.3s ease, background 0.3s ease;
 }
 
-.status-banner[data-state="alert"] {
-  background: var(--danger-soft);
-  border-color: transparent;
-}
-
-.status-banner__title {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
-.status-banner[data-state="ok"] .status-banner__title { color: var(--success); }
-.status-banner[data-state="alert"] .status-banner__title { color: var(--danger); }
-
-.status-banner__detail {
-  margin-top: 0.25rem;
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-}
+.stage-card[data-state="ok"] .stage-card__bar-fill { background: var(--success); }
+.stage-card[data-state="alert"] .stage-card__bar-fill { background: var(--danger); }
+.stage-card[data-state="skip"] .stage-card__bar-fill { background: var(--border); }
 
 /* ---------- collectors ---------- */
 
