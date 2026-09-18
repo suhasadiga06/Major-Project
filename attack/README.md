@@ -21,8 +21,7 @@ reimplemented here.
 Scriptable, same flags as running the script directly:
 ```
 python attack/menu.py unauthorized-write --state toggle --count 3 --interval 2 --yes
-python attack/menu.py dos-flood --mode write-flood --yes
-python attack/menu.py recon-scan --addr-range 20 --yes
+python attack/menu.py write-flood --duration 5 --yes
 python attack/menu.py replay --repeats 5 --interval 1 --yes
 python attack/menu.py fdia-inject --register voltage --value 250 --yes
 python attack/menu.py stealthy-creep --register temp --target 80 --duration 20 --yes
@@ -64,33 +63,31 @@ python attack/unauthorized_write.py --state toggle --count 3 --interval 2 --yes
 
 ## `dos_flood.py`
 
-Three modes, all against the configured PLC only:
-
-- `read-flood` -- floods coil-0 reads to exceed `poll_rate_max_per_s`
-  (network-only, doesn't touch the coil). Verified: ~150 reads/s achieved
-  against the real PLC in a 2s test, well past the configured 50/s threshold.
-- `conn-flood` -- opens many concurrent TCP connections to exceed
-  `tcp_conns_max` (network-only). Verified: 15/15 connections opened and
-  held against the real PLC.
-- `write-flood` -- floods coil-0 writes to exceed `write_rate_max_per_s`.
-  **Physically cycles the real SSR/motor** -- rate is hard-capped at 5/s in
-  code regardless of what you ask for, to avoid actually wearing out the
-  relay. Requires `--yes`; not yet run against real hardware (ask before
-  running it).
+Floods coil-0 writes to exceed `write_rate_max_per_s`, against the
+configured PLC only. **Physically cycles the real SSR/motor** -- rate is
+hard-capped at 5/s in code regardless of what you ask for, to avoid
+actually wearing out the relay. Requires `--yes`.
 
 ```
-python attack/dos_flood.py --mode read-flood --yes
-python attack/dos_flood.py --mode conn-flood --connections 20 --yes
-python attack/dos_flood.py --mode write-flood --yes   # physically cycles the SSR
+python attack/dos_flood.py --duration 5 --yes   # physically cycles the SSR
 ```
 
-Both flood attacks are ready to exercise Stage 4 (availability/heartbeat)
-once that detector exists -- see `ids/README.md`.
+Exercises Stage 4 (availability) and Stage 5 (rapid toggling) -- verified
+live, repeatedly.
+
+`read-flood` and `conn-flood` modes were removed (2026-09-18): both are
+network-only attacks that depend on the passive sniffer seeing an external
+host's traffic on the wire. This testbed's network topology can't
+reliably guarantee that from Kali's position -- no mirrored switch port
+(see CLAUDE.md's networking notes). Confirmed this is a topology limit, not
+a detector bug: Stage 1/4/5 all fired correctly, instantly, against
+identical traffic run from the IDS laptop itself. `recon_scan.py` was
+removed for the same reason (it only exercised Stage 1 via the sniffer).
 
 ## `label_remote_run.py`
 
 Run on the IDS laptop, after a Kali-side run of `unauthorized_write.py` or
-`dos_flood.py --mode write-flood` finishes, to record the attack window into
+`dos_flood.py` finishes, to record the attack window into
 `data/ids.db`'s `attack_runs` table -- the thing Kali-side runs can't do
 themselves (no shared filesystem/db, see `lib.py`'s note above). Note the
 wall-clock start/end time on Kali, then:

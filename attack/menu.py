@@ -11,11 +11,17 @@ replacement.
 
 Scriptable (same flags as running the script directly):
     python attack/menu.py unauthorized-write --state toggle --count 3 --interval 2 --yes
-    python attack/menu.py dos-flood --mode write-flood --yes
-    python attack/menu.py recon-scan --addr-range 20 --yes
+    python attack/menu.py write-flood --duration 5 --yes
     python attack/menu.py replay --repeats 5 --interval 1 --yes
     python attack/menu.py fdia-inject --register voltage --value 250 --yes
     python attack/menu.py stealthy-creep --register temp --target 80 --duration 20 --yes
+
+recon-scan, dos-flood's read-flood, and dos-flood's conn-flood were removed
+(2026-09-18): all three depend on the passive sniffer seeing an external
+host's traffic on the wire, which this testbed's network topology can't
+reliably guarantee from Kali (no mirrored switch port -- see CLAUDE.md).
+Not a detector bug -- confirmed live that Stage 1/4/5 fire correctly against
+identical same-laptop traffic. dos_flood.py now only does write-flood.
 
 Interactive (no subcommand given): shows a numbered menu, then that attack's
 own --help text, then prompts for the flags to pass -- so this can't get out
@@ -32,8 +38,7 @@ from importlib import import_module
 
 _ATTACKS = {
     "unauthorized-write": ("unauthorized_write", "baseline coil-0 write -- physically switches the real SSR/motor"),
-    "dos-flood": ("dos_flood", "read-flood / write-flood / conn-flood availability attacks"),
-    "recon-scan": ("recon_scan", "sweep register/coil addresses the target doesn't use"),
+    "write-flood": ("dos_flood", "flood coil-0 writes -- physically cycles the real SSR/motor"),
     "replay": ("replay", "resend a captured legitimate request verbatim"),
     "fdia-inject": ("fdia_inject", "corrupt an FDIA-mirror holding register directly"),
     "stealthy-creep": ("stealthy_creep", "slowly drift a mirror register toward a fake value"),
