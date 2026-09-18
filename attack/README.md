@@ -9,6 +9,33 @@ Every script defaults to a dry run (prints what it would do, touches
 nothing) unless you pass `--yes`. A couple of these physically actuate the
 real SSR/motor -- read the warnings before adding `--yes`.
 
+## `menu.py`
+
+Single entry point for all six attacks below -- pick one by subcommand or
+from an interactive numbered menu, instead of remembering each script's file
+name. Delegates to each attack's own `main()`/`parse_args()` unchanged (just
+swaps `sys.argv` before calling it), so every flag, safety gate, and dry-run
+default documented below still applies exactly as-is -- nothing is
+reimplemented here.
+
+Scriptable, same flags as running the script directly:
+```
+python attack/menu.py unauthorized-write --state toggle --count 3 --interval 2 --yes
+python attack/menu.py dos-flood --mode write-flood --yes
+python attack/menu.py recon-scan --addr-range 20 --yes
+python attack/menu.py replay --repeats 5 --interval 1 --yes
+python attack/menu.py fdia-inject --register voltage --value 250 --yes
+python attack/menu.py stealthy-creep --register temp --target 80 --duration 20 --yes
+```
+
+Interactive, with no subcommand:
+```
+python attack/menu.py
+```
+shows a numbered menu, then the chosen attack's own `--help`, then prompts
+for the flags to pass -- so the menu can't drift out of sync with any
+script's own arguments either.
+
 ## `lib.py`
 
 Shared helpers: config loading, a connected `ModbusTcpClient`, and
