@@ -27,6 +27,7 @@ Two joins, both against data/ids.db (never trust FeatureFrame's own
 from __future__ import annotations
 
 import glob
+import json
 import pathlib
 import sqlite3
 
@@ -67,7 +68,7 @@ def _load_attack_runs(db_path: pathlib.Path) -> pd.DataFrame:
     con = sqlite3.connect(db_path)
     try:
         return pd.read_sql_query(
-            "SELECT attack_type, start_ts, end_ts FROM attack_runs WHERE end_ts IS NOT NULL", con
+            "SELECT attack_type, params, start_ts, end_ts FROM attack_runs WHERE end_ts IS NOT NULL", con
         )
     finally:
         con.close()
@@ -115,12 +116,46 @@ _BURST_EVIDENCE = {
     "recon_scan": lambda f: (f.get("bad_addr_pkts", 0) > 0) | (f.get("bad_fc_pkts", 0) > 0),
 }
 
+# unauthorized_write/dos_write_flood run from THIS laptop (the only host in
+# network.allowlist) are physically indistinguishable from a genuine normal
+# run -- s1_alert=0, unknown_src_pkts=0, and the motor really did spin up
+# exactly as commanded, so even Stage 6 sees nothing wrong. Training on those
+# rows was tried and made everything worse (see ids/ml/train.py's git
+# history) -- feature-identical rows with contradictory labels are pure
+# noise. Confirmed 2026-09-18 from a genuinely separate host (Kali, tagged
+# `source=kali` via attack/label_remote_run.py): a slow 2s-interval toggle
+# run was STILL feature-identical to normal (the gap is slower than
+# thresholds.min_operator_gap_s, so nothing trips), but a write-flood run
+# from the same host tripped Stage 5's machine_speed_toggle and Stage 6 on
+# nearly every frame -- so the real gate isn't "which host," it's whether
+# the run is fast enough to trip the rate/sequence detectors. Rather than a
+# blanket per-label exclusion, gate these two labels on the run's own
+# `params.source` so a same-laptop run (no distinguishing signal, correctly
+# excluded) and a Kali run (real signal, when the attack is fast enough)
+# aren't lumped into one bucket.
+_SOURCE_GATED_LABELS = {"unauthorized_write", "dos_write_flood"}
+
+
+def _run_source(params_json: str | None) -> str | None:
+    if not params_json:
+        return None
+    try:
+        return json.loads(params_json).get("source")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+
 
 def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     frame_ts = frames["ts"]
     label = pd.Series("normal", index=frame_ts.index, dtype=object)
     for _, run in attack_runs.iterrows():
         attack_type = run["attack_type"]
+        if attack_type in _SOURCE_GATED_LABELS and _run_source(run.get("params")) != "kali":
+            # same-laptop run (or untagged legacy run) -- no distinguishing
+            # signal exists for these two labels from an allowlisted host,
+            # so leave these frames labeled "normal" rather than injecting a
+            # contradictory attack label onto normal-looking features.
+            continue
         in_window = (frame_ts >= run["start_ts"]) & (frame_ts <= run["end_ts"])
         evidence = _BURST_EVIDENCE.get(attack_type)
         if evidence is not None:

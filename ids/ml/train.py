@@ -29,39 +29,48 @@ evaluation docs/detection-design.md calls for. Needs substantially more
 attack-script runs (varied rates/durations/registers, multiple sessions)
 before the reported numbers mean anything for the actual report.
 
-_EXCLUDED_LABELS: `unauthorized_write` and `dos_write_flood` were run from
-THIS laptop, which is the only host in `network.allowlist` -- meaning every
-row is s1_alert=0, unknown_src_pkts=0, and physically indistinguishable from
-a genuine normal run (the motor really did spin up exactly as commanded, so
-even Stage 6's physics checks see nothing wrong -- because nothing WAS
-wrong, from any signal this pipeline can observe). Per the design doc's own
-words, this attack's entire premise is "identical on the wire to a
-legitimate command; Stage 1 can only catch it by source IP" -- which
-requires running it from a genuinely separate, non-allowlisted host (the
-project's actual Kali laptop), not available in this single-machine
-session. Training on these rows was tried and made everything worse, not
-just these two classes (normal recall collapsed 74%->20%, independent of
-class_weight) -- feature-identical rows with contradictory labels are pure
-noise, and confuse the model broadly. Recorded and kept (real attack_runs,
-real data, valid for exercising the live pipeline) but excluded from
-training until they can be captured from a real second host.
+unauthorized_write/dos_write_flood: originally excluded from training
+wholesale here, because every early run was from THIS laptop (the only host
+in `network.allowlist`) -- s1_alert=0, unknown_src_pkts=0, physically
+indistinguishable from a genuine normal run. Training on those rows was
+tried and made everything worse, not just these two classes (normal recall
+collapsed 74%->20%, independent of class_weight) -- feature-identical rows
+with contradictory labels are pure noise. Captured from the real Kali
+laptop on 2026-09-18: turned out the deciding factor isn't "which host" but
+whether the attack is fast enough to trip the rate/sequence detectors (a
+slow toggle was still feature-identical; a write-flood tripped Stage 5/6 on
+nearly every frame). Gating now happens in ids/ml/dataset.py's
+`_SOURCE_GATED_LABELS`, keyed off each attack_run's own `params.source` --
+a same-laptop run quietly falls back to "normal" (correct: no real signal),
+a Kali-tagged run gets its real label.
+
+_MIN_KALI_RUNS: tried training on the single Kali write-flood run captured
+2026-09-18 anyway (78 rows total across unauthorized_write+dos_write_flood,
+one contiguous ~8s burst each) -- normal recall collapsed 1.00->0.69 and
+dos_write_flood precision was 0.01 (1349 normal rows misclassified). One
+burst gives the tree zero variety to split on, so it memorizes that burst's
+incidental noise (temp/voltage at that exact moment) instead of the real
+attack signature -- a volume problem, not a labeling one this time. Gated
+out below until each source-gated label has at least this many independent
+Kali-tagged attack_runs; re-run once more repeats exist and this should
+lift on its own.
 """
 from __future__ import annotations
 
+import json
 import pathlib
+import sqlite3
 
 import joblib
 import pandas as pd
 from sklearn.ensemble import ExtraTreesClassifier
 from sklearn.metrics import classification_report, confusion_matrix
 
-from .dataset import build_dataset, feature_columns
+from .dataset import _SOURCE_GATED_LABELS, build_dataset, feature_columns
 
 _TRAIN_FRACTION = 0.7
 _MODEL_PATH = pathlib.Path("data/models/stage7_rf.joblib")
-# See module docstring -- indistinguishable-from-normal given this
-# single-machine testbed, not a real weakness in the approach.
-_EXCLUDED_LABELS = {"unauthorized_write", "dos_write_flood"}
+_MIN_KALI_RUNS = 3
 
 
 def chronological_split(df: pd.DataFrame, train_fraction: float = _TRAIN_FRACTION):
@@ -76,6 +85,29 @@ def chronological_split(df: pd.DataFrame, train_fraction: float = _TRAIN_FRACTIO
     train = pd.concat(train_parts).sort_values("ts").reset_index(drop=True)
     test = pd.concat(test_parts).sort_values("ts").reset_index(drop=True)
     return train, test
+
+
+def _kali_run_counts(db_path: str = "data/ids.db") -> dict[str, int]:
+    """Number of distinct Kali-tagged (params.source == "kali") attack_runs
+    per attack type -- a proxy for real variety, not just row count (see
+    _MIN_KALI_RUNS docstring: one big burst produced plenty of rows but zero
+    variety)."""
+    con = sqlite3.connect(db_path)
+    try:
+        rows = con.execute(
+            "SELECT attack_type, params FROM attack_runs WHERE end_ts IS NOT NULL"
+        ).fetchall()
+    finally:
+        con.close()
+    counts: dict[str, int] = {}
+    for attack_type, params_json in rows:
+        try:
+            source = json.loads(params_json or "{}").get("source")
+        except json.JSONDecodeError:
+            source = None
+        if source == "kali":
+            counts[attack_type] = counts.get(attack_type, 0) + 1
+    return counts
 
 
 def _print_class_coverage(train: pd.DataFrame, test: pd.DataFrame) -> None:
@@ -93,12 +125,14 @@ def main() -> None:
     df = build_dataset()
     df = df.dropna(subset=feature_columns(df), how="all")
 
-    excluded = df[df["label"].isin(_EXCLUDED_LABELS)]
-    if len(excluded):
-        print(f"excluding {len(excluded)} rows from training: {dict(excluded['label'].value_counts())} "
-              f"-- see module docstring's _EXCLUDED_LABELS note (recorded from an allowlisted host, "
-              f"feature-identical to normal)\n")
-    df = df[~df["label"].isin(_EXCLUDED_LABELS)]
+    kali_counts = _kali_run_counts()
+    thin = {lbl for lbl in _SOURCE_GATED_LABELS if kali_counts.get(lbl, 0) < _MIN_KALI_RUNS}
+    if thin:
+        before = len(df)
+        df = df[~df["label"].isin(thin)]
+        have = {lbl: kali_counts.get(lbl, 0) for lbl in thin}
+        print(f"excluding {before - len(df)} rows from training -- too few independent Kali-sourced "
+              f"runs yet for {have} (want >= {_MIN_KALI_RUNS} each); see _MIN_KALI_RUNS docstring\n")
 
     train_df, test_df = chronological_split(df)
     print(f"total rows: {len(df)}  (train: {len(train_df)}, test: {len(test_df)})\n")
