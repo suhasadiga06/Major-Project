@@ -19,7 +19,10 @@ Scriptable (same flags as running the script directly):
 
 Interactive (no subcommand given): shows a numbered menu, then that attack's
 own --help text, then prompts for the flags to pass -- so this can't get out
-of sync with each script's own arguments either.
+of sync with each script's own arguments either. Returns to the menu after
+each attack (or a bad-flags error) instead of exiting, so a full run-through
+of every attack type doesn't mean re-launching this script each time. Ctrl+C
+or an empty/'q' choice exits.
 """
 from __future__ import annotations
 
@@ -55,15 +58,21 @@ def _print_menu() -> None:
     print()
 
 
-def _interactive() -> int:
-    _print_menu()
+def _run_one_interactive() -> None:
+    """One menu cycle: pick an attack, show its --help, run it. Raises
+    only for a deliberate quit (StopIteration) -- everything else (bad
+    choice, bad flags, a connection error) is caught and reported so the
+    menu loop in _interactive() keeps going instead of dying mid run-through."""
     names = list(_ATTACKS)
-    choice = input(f"Choice [1-{len(names)}]: ").strip()
+    choice = input(f"Choice [1-{len(names)}, or q to quit]: ").strip()
+    if choice.lower() in ("q", "quit", "exit", ""):
+        raise StopIteration
+
     try:
         name = names[int(choice) - 1]
     except (ValueError, IndexError):
-        print(f"Invalid choice: {choice!r}", file=sys.stderr)
-        return 1
+        print(f"Invalid choice: {choice!r}\n", file=sys.stderr)
+        return
 
     module_name, _ = _ATTACKS[name]
     module = import_module(module_name)
@@ -82,7 +91,26 @@ def _interactive() -> int:
 
     print(f"\nEnter flags for {name} (blank = dry run with defaults; include --yes to actually run it):")
     raw = input("> ").strip()
-    return _dispatch(name, shlex.split(raw))
+    try:
+        _dispatch(name, shlex.split(raw))
+    except SystemExit as e:
+        if e.code not in (0, None):
+            print(f"\n(exited with code {e.code} -- likely a flag error; see usage above)", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 -- e.g. a PLC connection error; keep the menu alive either way
+        print(f"\n(attack raised {type(e).__name__}: {e})", file=sys.stderr)
+
+
+def _interactive() -> int:
+    while True:
+        _print_menu()
+        try:
+            _run_one_interactive()
+        except StopIteration:
+            return 0
+        except KeyboardInterrupt:
+            print()
+            return 0
+        print("\n" + "-" * 60 + "\n")
 
 
 def main() -> int:
