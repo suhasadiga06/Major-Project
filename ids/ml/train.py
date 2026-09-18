@@ -44,6 +44,20 @@ nearly every frame). Gating now happens in ids/ml/dataset.py's
 a same-laptop run quietly falls back to "normal" (correct: no real signal),
 a Kali-tagged run gets its real label.
 
+Once 5 Kali-sourced `unauthorized_write` runs and 4 `dos_write_flood` runs
+existed (2026-09-18, both past `_MIN_KALI_RUNS`), the two classes split hard:
+`dos_write_flood` reached recall 1.00 / precision 0.54 (recall-first, same
+pattern `recon_scan` went through before more volume improved precision --
+plausibly the same fix applies here). `unauthorized_write` stayed weak
+(recall 0.49 / precision 0.27, 88 real `normal` rows misclassified into it)
+even with 5 independent runs -- more volume is not obviously the fix.
+Plausible read: a single slow toggle genuinely has ~no wire-level signature
+beyond source IP (which this pipeline can't observe, per the sniffer-
+visibility gap documented elsewhere), so this may be a structural Stage 7
+blind spot rather than a data-volume one. Left in training rather than
+re-excluded since Stage 7 stays shadow-mode regardless (see s7_ml.py) --
+revisit if it doesn't improve after further Kali runs.
+
 _MIN_KALI_RUNS: tried training on the single Kali write-flood run captured
 2026-09-18 anyway (78 rows total across unauthorized_write+dos_write_flood,
 one contiguous ~8s burst each) -- normal recall collapsed 1.00->0.69 and
