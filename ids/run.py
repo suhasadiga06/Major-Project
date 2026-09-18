@@ -52,8 +52,12 @@ def build() -> tuple[Pipeline, FDIABridge]:
         MLClassifier(CONFIG),
     ]
 
-    # Stage 7 in shadow mode -- see ids/detectors/s7_ml.py's docstring for why.
-    pipeline = Pipeline(CONFIG, collectors=collectors, detectors=detectors, shadow_stages=frozenset({"s7"}))
+    # Stage 7 taken live 2026-09-18 (was shadow mode -- see ids/detectors/s7_ml.py's
+    # docstring for the original reasoning). Known residual risk at this accuracy
+    # level (0.94, and untrained on unauthorized_write/dos_write_flood): a live
+    # false positive is possible, not just theoretical -- accepted deliberately,
+    # not overlooked.
+    pipeline = Pipeline(CONFIG, collectors=collectors, detectors=detectors, shadow_stages=frozenset())
     # Shares the SAME ArduinoCollector instance the pipeline reads from --
     # the bridge is a second, independent consumer of it (writing OUT to the
     # PLC), not a third sensor source.

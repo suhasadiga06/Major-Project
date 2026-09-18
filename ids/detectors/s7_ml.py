@@ -12,20 +12,25 @@ detector logs once and returns Verdict.skip() forever rather than crashing
 the pipeline -- Stage 7 is additive, the other six stages must keep working
 without it.
 
-SHADOW MODE (2026-09-17): wired into the live pipeline, but
-ids/pipeline.py's Fusion excludes 's7' from incident-triggering --
-see fusion.py's `shadow_stages`. The first trained model's false-positive
-rate on normal traffic got WORSE (not better) as more attack variety was
-added to training (26% -> 42%), which tracks: severe class imbalance (a few
-hundred rows per attack class against ~14k normal) plus class_weight=
-"balanced" makes the model trigger-happy. Recall is consistently strong
-(92-100% across all 7 trained classes) -- it doesn't miss attacks -- but at
-this precision, treating its alerts as real incidents would flood the log
-with false alarms almost as badly as the bugs fixed earlier this session.
-Still fully live: computed every tick, visible in stage_verdicts and the
-dashboard, just not incident-worthy yet. Promote out of shadow mode once
-retrained on a properly-sized dataset (design doc's "6-12h of varied normal
-operation," nowhere close to that yet) shows real precision.
+STATUS: wired into the live pipeline since 2026-09-17. Started in shadow
+mode (ids/pipeline.py's Fusion excluded 's7' from incident-triggering, see
+fusion.py's `shadow_stages`) because the first trained model's
+false-positive rate on normal traffic got WORSE as more attack variety was
+added to training (26% -> 42%) -- severe class imbalance (a few hundred
+rows per attack class against ~14k normal) plus class_weight="balanced"
+made it trigger-happy.
+
+Taken OFF shadow mode 2026-09-18 (ids/run.py now passes shadow_stages=
+frozenset()), after two dataset bugs were found and fixed (a burst-attack
+labeling bug in ids/ml/dataset.py's _BURST_EVIDENCE, and a
+fillna(0.0)-fabricating-FDIA-mismatches bug) and the model retrained:
+accuracy 0.94, normal precision 0.97 / recall 0.95, macro F1 0.87. Real
+residual risk accepted deliberately, not overlooked: this is still a
+same-testbed, few-session dataset (nowhere near the design doc's "6-12h of
+varied normal operation"), and two attack types (unauthorized_write,
+dos_write_flood) are excluded from training entirely -- see
+ids/ml/train.py's _EXCLUDED_LABELS docstring -- so Stage 7 has never seen
+an example of either and its behaviour on them is unvalidated.
 """
 from __future__ import annotations
 

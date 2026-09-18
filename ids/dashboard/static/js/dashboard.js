@@ -3,7 +3,7 @@ const STALE_S = 5; // a card past this age reads dim, not necessarily wrong
 const HISTORY_LEN = 40;
 
 const STAGE_ORDER = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];
-const SHADOW_STAGES = ["s7"]; // computed live, excluded from incident-triggering -- see ids/fusion.py
+const SHADOW_STAGES = []; // Stage 7 taken live 2026-09-18 -- see ids/run.py
 
 const KPIS = [
   { key: "voltage_v", ageKey: "pzem_age", label: "Voltage (sensor)", unit: "V", digits: 1, spark: true },
