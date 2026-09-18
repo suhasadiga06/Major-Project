@@ -31,6 +31,7 @@ import json
 import pathlib
 import sqlite3
 
+import numpy as np
 import pandas as pd
 
 _STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
@@ -44,6 +45,7 @@ _RAW_FEATURES = [
     "pkt_rate", "poll_rate", "write_rate", "tcp_conns", "tcp_syn_rate",
     "unknown_src_pkts", "bad_fc_pkts", "bad_addr_pkts", "malformed_pkts", "duplicate_pkts",
     "plc_voltage_v", "plc_current_a", "plc_rpm", "plc_temp_c", "plc_power_w",
+    "coil_toggle_rate",
 ]
 
 
@@ -145,6 +147,29 @@ def _run_source(params_json: str | None) -> str | None:
         return None
 
 
+def _coil_toggle_rate(frames: pd.DataFrame, window_s: float = 1.0) -> pd.Series:
+    """Coil0 toggle rate (edges/sec) in the trailing `window_s`, computed
+    purely from the already-recorded `coil0_edge`/`ts` columns -- NOT from
+    the sniffer's `write_rate`. write_rate is always 0 for a host the
+    passive sniffer can't see (confirmed 2026-09-18: Kali's write-flood
+    traffic never crosses the IDS laptop's Ethernet segment), so it's
+    identical for a real flood and genuine idle traffic from that host --
+    an actively misleading feature, not just a missing one. This one
+    reflects the coil's real physical state, polled directly from the PLC,
+    so it works regardless of network visibility. Computed here as a
+    derived feature (not a live FeatureFrame field) so it applies
+    retroactively to already-recorded data with no schema migration --
+    same reasoning as not fabricating 0.0 for a missing plc_* reading
+    above."""
+    ts = frames["ts"].to_numpy()
+    if "coil0_edge" not in frames.columns:
+        return pd.Series(0.0, index=frames.index)
+    edge_ts = ts[frames["coil0_edge"].notna().to_numpy()]
+    right = np.searchsorted(edge_ts, ts, side="right")
+    left = np.searchsorted(edge_ts, ts - window_s, side="right")
+    return pd.Series((right - left) / window_s, index=frames.index)
+
+
 def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     frame_ts = frames["ts"]
     label = pd.Series("normal", index=frame_ts.index, dtype=object)
@@ -171,6 +196,7 @@ def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db") -> pd.Da
     db_path = pathlib.Path(db_path)
 
     frames = _load_frames(data_dir)
+    frames["coil_toggle_rate"] = _coil_toggle_rate(frames)
     attack_runs = _load_attack_runs(db_path)
     verdicts = _load_verdicts_wide(db_path)
 
