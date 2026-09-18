@@ -16,13 +16,37 @@ Task: single 20 ms cyclic task (50 Hz scan).
 
 ## Modbus address map (the contract for `ids/` and `attack/`)
 
-| Modbus object   | IEC addr  | Name        | Access | Notes |
-|-----------------|-----------|-------------|--------|-------|
-| Coil 0          | `%QX0.0`  | SSR_Control | R/W    | BCM14 / physical pin 8 → D4184 MOSFET module → Fotek SSR-40DA → motor. The attack target. PLC program never writes it. |
-| Holding reg 0   | `%QW0`    | Heartbeat   | R      | Free-running counter, 0 → 30000, +1 per 20 ms scan (~10 min wrap). Moving = runtime is scanning; frozen = do not trust anything else. |
+| Modbus object   | IEC addr  | Name              | Access | Notes |
+|-----------------|-----------|-------------------|--------|-------|
+| Coil 0          | `%QX0.0`  | SSR_Control       | R/W    | BCM14 / physical pin 8 → D4184 MOSFET module → Fotek SSR-40DA → motor. The attack target. PLC program never writes it. |
+| Holding reg 0   | `%QW0`    | Heartbeat         | R      | Free-running counter, 0 → 30000, +1 per 20 ms scan (~10 min wrap). Moving = runtime is scanning; frozen = do not trust anything else. |
+| Holding reg 1   | `%QW1`    | Voltage_x10       | R/W    | FDIA target (see below) — volts * 10. Written by `ids/bridge.py`, corruptible by an attacker; never assigned by the PLC program. |
+| Holding reg 2   | `%QW2`    | Current_x100      | R/W    | FDIA target — amps * 100. Same pattern as Voltage_x10. |
+| Holding reg 3   | `%QW3`    | RPM_raw           | R/W    | FDIA target — rpm, unscaled. Same pattern. |
+| Holding reg 4   | `%QW4`    | Temp_x10          | R/W    | FDIA target — deg C * 10. Same pattern. |
+| Holding reg 5   | `%QW5`    | ApparentPower_x10 | R/W    | FDIA target — watts (V*I, no PF sensor) * 10. Same pattern. |
 
 Coil/register numbering is standard OpenPLC: `%QX0.0` = coil 0, `%QW0` = holding register 0.
 Confirm the Modbus **unit / slave ID** in the OpenPLC settings (default 1) and record it here.
+
+### FDIA target (holding registers 1-5)
+
+Per `docs/detection-design.md` Section 5: the real sensors are on the IDS laptop's private
+serial lines, unreachable by a network attacker, so on their own they give FDIA nothing to
+attack. `ids/bridge.py` mirrors the live Arduino-hub readings (voltage/current/rpm/temp, plus
+an apparent-power estimate) into these five registers during normal operation, so the PLC
+"reports" them over Modbus TCP like any other SCADA point — and an attacker can now corrupt
+that copy (malicious Modbus write, or ARP-MITM). The IDS detects it because its own ground-truth
+read is taken straight from the Arduino serial port, before the bridge ever touches it (Stage
+6e); Stage 6c cross-checks the reported registers' own internal consistency (ApparentPower_x10
+≈ Voltage_x10 × Current_x100, scaled) so a naive edit of only one register is also visible. This
+is a declared testbed simplification (no second physical sensor set exists) — the same one the
+design doc calls out; document it in the report.
+
+The design doc's own language calls these "input registers," but true Modbus input registers
+(function code 4) are read-only to any Modbus client — neither the bridge nor an attacker could
+write to them. These are ordinary %QW holding registers instead (function codes 3/6/16,
+read-write), the same pattern already established for `SSR_Control`.
 
 ### `%QW0` caveat — leave physical pin 12 unconnected
 

@@ -6,11 +6,9 @@ counts collectors/sniffer.py publishes. See that module's docstring for the
 exact policy (what counts as unauthorised, bad function code, bad address,
 malformed).
 
-STATUS: logic-complete and wired to a real collector (ids/run.py), but the
-sniffer itself hasn't been verified against a live capture yet -- this dev
-machine's Npcap install can't actually sniff. Until it's confirmed working
-on the real IDS laptop, a clean Stage 1 run could mean "no violations" or
-"sniffer silently not receiving packets" -- those look identical from here.
+STATUS: logic-complete and wired to a real collector (ids/run.py). Verified
+2026-09-17 against a live capture on the real IDS laptop -- see
+collectors/sniffer.py's docstring for the test.
 
 Also not yet tracked: "unexpected unit-ID", called out in
 docs/detection-design.md's Stage 1 row -- FeatureFrame has no counter for it.

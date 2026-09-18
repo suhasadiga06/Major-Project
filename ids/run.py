@@ -2,23 +2,28 @@
 
     python -m ids.run
 
-Section B, in progress: poller.py, arduino.py, sniffer.py, and Stages 1-4
-(network_policy, threshold, rate_of_change, availability) are wired in, plus
-the ids/dashboard/ operator view. Stage 5 (sequence/replay) is next per
-docs/detection-design.md's build order.
+Section B, in progress: poller.py, arduino.py, sniffer.py, and Stages 1-7
+(network_policy, threshold, rate_of_change, availability, sequence_replay,
+physics_validation -- 6a/6b/6c/6e, ml_classifier) are wired in, plus
+ids/bridge.py (the FDIA target -- see plc-config/README.md) and the
+ids/dashboard/ operator view. Stage 7 runs in SHADOW MODE (see
+ids/detectors/s7_ml.py) -- computed and visible every tick, excluded from
+incident-triggering until it's retrained on a properly-sized dataset.
+Stage 6d is next per docs/detection-design.md's build order.
 """
 from __future__ import annotations
 
 import logging
 import threading
 
+from .bridge import FDIABridge
 from .config import CONFIG
 from .pipeline import Pipeline
 
 log = logging.getLogger("ids.run")
 
 
-def build() -> Pipeline:
+def build() -> tuple[Pipeline, FDIABridge]:
     from .collectors.arduino import ArduinoCollector
     from .collectors.poller import PollerCollector
     from .collectors.sniffer import SnifferCollector
@@ -26,10 +31,14 @@ def build() -> Pipeline:
     from .detectors.s2_threshold import Threshold
     from .detectors.s3_rate import RateOfChange
     from .detectors.s4_availability import Availability
+    from .detectors.s5_sequence import SequenceReplay
+    from .detectors.s6_physics import PhysicsValidation
+    from .detectors.s7_ml import MLClassifier
 
+    arduino = ArduinoCollector(CONFIG)
     collectors: list = [
         PollerCollector(CONFIG),
-        ArduinoCollector(CONFIG),
+        arduino,
         SnifferCollector(CONFIG),
     ]
     detectors: list = [
@@ -37,9 +46,18 @@ def build() -> Pipeline:
         Threshold(CONFIG),
         RateOfChange(CONFIG),
         Availability(CONFIG),
+        SequenceReplay(CONFIG),
+        PhysicsValidation(CONFIG),
+        MLClassifier(CONFIG),
     ]
 
-    return Pipeline(CONFIG, collectors=collectors, detectors=detectors)
+    # Stage 7 in shadow mode -- see ids/detectors/s7_ml.py's docstring for why.
+    pipeline = Pipeline(CONFIG, collectors=collectors, detectors=detectors, shadow_stages=frozenset({"s7"}))
+    # Shares the SAME ArduinoCollector instance the pipeline reads from --
+    # the bridge is a second, independent consumer of it (writing OUT to the
+    # PLC), not a third sensor source.
+    bridge = FDIABridge(CONFIG, arduino)
+    return pipeline, bridge
 
 
 def _start_dashboard(pipe: Pipeline) -> None:
@@ -66,12 +84,22 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
     )
-    pipe = build()
+    pipe, bridge = build()
     _start_dashboard(pipe)
+    bridge.start()
     try:
         pipe.run()
     except KeyboardInterrupt:
+        pass
+    finally:
+        # Must run on ANY exit path, not just Ctrl+C -- pipe.stop() closes
+        # the ParquetWriter and writes its footer. A run that dies from an
+        # uncaught collector/detector exception previously skipped this,
+        # leaving a footerless, unreadable .parquet file (confirmed: 4 of 9
+        # recorded normal-operation sessions in data/normal/ were corrupted
+        # this way before this fix).
         pipe.stop()
+        bridge.stop()
 
 
 if __name__ == "__main__":

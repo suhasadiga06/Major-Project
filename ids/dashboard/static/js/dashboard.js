@@ -2,7 +2,8 @@ const POLL_MS = 1000;
 const STALE_S = 5; // a card past this age reads dim, not necessarily wrong
 const HISTORY_LEN = 40;
 
-const STAGE_ORDER = ["s1", "s2", "s3", "s4"];
+const STAGE_ORDER = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];
+const SHADOW_STAGES = ["s7"]; // computed live, excluded from incident-triggering -- see ids/fusion.py
 
 const KPIS = [
   { key: "voltage_v", ageKey: "pzem_age", label: "Voltage", unit: "V", digits: 1, spark: true },
@@ -113,7 +114,12 @@ function renderStages(verdicts) {
   for (const stage of STAGE_ORDER) {
     const v = byStage[stage];
     const state = v ? v.state : "skip";
-    if (state === "alert") alerting += 1;
+    const isShadow = SHADOW_STAGES.includes(stage);
+    // Shadow-mode stages (Stage 7 -- see ids/fusion.py) are computed and
+    // shown like any other, but don't count toward the hero ALERT banner:
+    // its false-positive rate isn't calibrated yet, so treating its alerts
+    // as real incidents here would cry wolf on the one glance-at-it view.
+    if (state === "alert" && !isShadow) alerting += 1;
 
     const card = document.createElement("div");
     card.className = "stage-card";
@@ -140,7 +146,7 @@ function renderStages(verdicts) {
         </div>
         <div class="stage-card__state">${state}</div>
       </div>
-      <div class="stage-card__detail">${detail}</div>
+      <div class="stage-card__detail">${detail}${isShadow ? ' <span class="pill multi">shadow mode</span>' : ""}</div>
       <div class="stage-card__bar-track"><div class="stage-card__bar-fill" style="width:${barPct}%"></div></div>
     `;
     stageGrid.appendChild(card);
@@ -161,7 +167,8 @@ function renderHero(alerting, running) {
     heroRingValue.dataset.state = "alert";
     heroTitle.dataset.state = "alert";
     heroTitle.textContent = "ALERT";
-    heroSub.textContent = `${alerting} of ${STAGE_ORDER.length} stage${alerting > 1 ? "s" : ""} alerting`;
+    const countedStages = STAGE_ORDER.length - SHADOW_STAGES.length;
+    heroSub.textContent = `${alerting} of ${countedStages} stage${alerting > 1 ? "s" : ""} alerting`;
   } else {
     heroRingValue.dataset.state = "ok";
     heroTitle.dataset.state = "ok";

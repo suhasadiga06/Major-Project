@@ -4,6 +4,19 @@ This is the IDS's own legitimate client. It has no visibility into anyone
 else's traffic to the PLC (that is sniffer.py's job) -- it only reports what
 the PLC currently says, at frame.rate_hz. Stage 1 (network policy) cannot be
 built on this collector alone; it needs the passive sniffer.
+
+Publishes raw coil0_cmd only -- NOT coil0_edge/time_since_edge. Those used to
+be computed here, but this collector's own polling loop and the pipeline's
+frame-assembly loop run at the same rate on two independent, unsynchronized
+timers: a "just happened" edge published on one of this collector's internal
+ticks can be silently overwritten by a later tick before the assembler's
+snapshot() call ever sees it (confirmed in a real recording -- 3 of 4 actual
+coil transitions never appeared as a coil0_edge in the frame stream). Edge
+detection now happens in Pipeline._assemble() instead, comparing consecutive
+ASSEMBLED frames' coil0_cmd -- since that runs on a single deterministic
+clock with no second independent loop to race against, a transition can
+never be dropped, only detected up to one tick (~1/frame.rate_hz) later than
+it truly happened on the wire.
 """
 from __future__ import annotations
 
@@ -33,18 +46,38 @@ class PollerCollector(Collector):
         self.poll_hz = float(cfg["frame"]["rate_hz"])
         self.frozen_after_s = float(cfg["thresholds"]["heartbeat_frozen_after_s"])
 
+        # FDIA-mirror registers (Stage 6c/6e, see ids/bridge.py + plc-config/
+        # README.md's "FDIA target"). Read as one block spanning every
+        # configured address (heartbeat + the five mirror registers), since
+        # they're laid out contiguously (%QW0-%QW5) -- one Modbus round trip
+        # instead of six.
+        self._mirror_regs = {
+            "hr_heartbeat": self.hr_heartbeat,
+            "hr_voltage": plc["hr_voltage"],
+            "hr_current": plc["hr_current"],
+            "hr_rpm": plc["hr_rpm"],
+            "hr_temp": plc["hr_temp"],
+            "hr_power": plc["hr_power"],
+        }
+        self._block_base = min(self._mirror_regs.values())
+        self._block_count = max(self._mirror_regs.values()) - self._block_base + 1
+
         self._client = ModbusTcpClient(self.ip, port=self.port)
-        self._prev_coil: bool | None = None
-        self._last_edge_ts: float | None = None
         self._prev_hb: int | None = None
         self._prev_hb_ts: float | None = None
         self._last_hb_change_ts: float | None = None
+
+    @staticmethod
+    def _to_signed(value: int) -> int:
+        return value - 65536 if value > 32767 else value
 
     # snapshot()'s generic f"{name}_age" (poller_age) doesn't match the
     # frame's field name -- rename it to what FeatureFrame actually expects.
     def snapshot(self) -> dict:
         snap = super().snapshot()
-        snap["coil0_cmd_age"] = snap.pop("poller_age", float("inf"))
+        age = snap.pop("poller_age", float("inf"))
+        snap["coil0_cmd_age"] = age
+        snap["plc_mirror_age"] = age
         return snap
 
     def _run(self) -> None:
@@ -59,22 +92,47 @@ class PollerCollector(Collector):
             return  # snapshot() keeps the last good reading, aging it
 
         coil = self._client.read_coils(self.coil_ssr, count=1, device_id=self.device_id)
-        hb = self._client.read_holding_registers(
-            self.hr_heartbeat, count=1, device_id=self.device_id
+
+        # Try the full FDIA-mirror block first; fall back to heartbeat alone
+        # if it errors, e.g. "Illegal Data Address" because
+        # plc-config/scada_target.st's new registers (%QW1-%QW5) haven't
+        # been deployed to the Pi yet. Without this fallback, a Pi still
+        # running the old program would silently break coil0_cmd/heartbeat
+        # too -- everything already working, not just the new FDIA fields.
+        regs = self._client.read_holding_registers(
+            self._block_base, count=self._block_count, device_id=self.device_id
         )
-        if coil.isError() or hb.isError():
-            log.debug("Modbus read error: coil=%s heartbeat=%s", coil, hb)
+        mirror_available = not regs.isError()
+        if not mirror_available:
+            regs = self._client.read_holding_registers(
+                self.hr_heartbeat, count=1, device_id=self.device_id
+            )
+
+        if coil.isError() or regs.isError():
+            log.debug("Modbus read error: coil=%s registers=%s", coil, regs)
             return
 
         now = time.time()
         coil0_cmd = bool(coil.bits[0])
-        heartbeat = hb.registers[0]
 
-        edge = None
-        if self._prev_coil is not None and coil0_cmd != self._prev_coil:
-            edge = "off_to_on" if coil0_cmd else "on_to_off"
-            self._last_edge_ts = now
-        self._prev_coil = coil0_cmd
+        def reg(name: str) -> int:
+            offset = 0 if not mirror_available else self._mirror_regs[name] - self._block_base
+            return regs.registers[offset]
+
+        heartbeat = reg("hr_heartbeat")
+        # FDIA-mirror registers: whatever the PLC currently reports, which is
+        # ids/bridge.py's last write UNLESS an attacker (or a wiring/scaling
+        # bug) has since corrupted it -- compared against ground truth in
+        # Stage 6e, never treated as ground truth itself. None (not zero)
+        # until scada_target.st's new registers are actually on the Pi.
+        if mirror_available:
+            plc_voltage_v = self._to_signed(reg("hr_voltage")) / 10.0
+            plc_current_a = self._to_signed(reg("hr_current")) / 100.0
+            plc_rpm = float(self._to_signed(reg("hr_rpm")))
+            plc_temp_c = self._to_signed(reg("hr_temp")) / 10.0
+            plc_power_w = self._to_signed(reg("hr_power")) / 10.0
+        else:
+            plc_voltage_v = plc_current_a = plc_rpm = plc_temp_c = plc_power_w = None
 
         heartbeat_rate = None
         if self._prev_hb is not None and self._prev_hb_ts is not None:
@@ -97,11 +155,14 @@ class PollerCollector(Collector):
 
         self._publish(
             coil0_cmd=coil0_cmd,
-            coil0_edge=edge,
-            time_since_edge=(now - self._last_edge_ts) if self._last_edge_ts else float("inf"),
             heartbeat=heartbeat,
             heartbeat_rate=heartbeat_rate,
             heartbeat_frozen=heartbeat_frozen,
+            plc_voltage_v=plc_voltage_v,
+            plc_current_a=plc_current_a,
+            plc_rpm=plc_rpm,
+            plc_temp_c=plc_temp_c,
+            plc_power_w=plc_power_w,
         )
 
     def stop(self) -> None:

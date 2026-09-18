@@ -11,30 +11,50 @@ Policy, read entirely from ids/config.yaml (do not hardcode addresses here):
 
 * Only requests TO the PLC (dst == plc.ip:plc.port) are policy-checked;
   responses FROM the PLC count toward pkt_rate only.
-* This target's Modbus map has exactly two valid objects (see
-  plc-config/README.md): coil `plc.coil_ssr` and holding register
-  `plc.hr_heartbeat`, both address 0. Every request is address-range-checked
-  against whichever of those its function code addresses -- e.g. a read-
-  holding-registers request for address 5 is `bad_addr_pkts` even though
-  FC3 itself is allowed. Function code 2 (read discrete inputs) has no valid
-  target on this map at all and is always `bad_addr_pkts`.
+* This target's Modbus map (see plc-config/README.md) is coil `plc.coil_ssr`,
+  and six holding registers: `plc.hr_heartbeat` plus the five FDIA-mirror
+  registers (`hr_voltage`/`hr_current`/`hr_rpm`/`hr_temp`/`hr_power`, see
+  ids/bridge.py) -- laid out contiguously so a coil/register READ is valid
+  if its whole [addr, addr+count) range falls inside that span (this is what
+  lets poller.py's one block read across all six registers pass, alongside
+  a narrower single-register read). A coil/register WRITE must target
+  `coil_ssr` (coil writes) or one of the five mirror registers (register
+  writes) specifically -- `hr_heartbeat` itself is never a legitimate write
+  target, since only the PLC's own scan increments it; an external write to
+  it is `bad_addr_pkts` even though the address is "real." Function code 2
+  (read discrete inputs) has no valid target on this map at all and is
+  always `bad_addr_pkts`.
 * READS (FC 1/2/3/4) are allowed from any source -- `network.allowlist` is
   documented (in config.yaml) as gating WRITES only.
-* WRITES (FC 5/15) are only allowed from a source IP in `network.allowlist`;
-  anything else is `unknown_src_pkts`.
-* Any function code outside {1,2,3,4,5,15} is `bad_fc_pkts` -- this target
-  never uses another one, so we don't attempt to parse further.
+* WRITES (FC 5/6/15/16) are only allowed from a source IP in
+  `network.allowlist`; anything else is `unknown_src_pkts`.
+* Any function code outside {1,2,3,4,5,6,15,16} is `bad_fc_pkts` -- this
+  target never uses another one, so we don't attempt to parse further.
 * A segment too short for an MBAP header + function code, with a non-zero
   protocol ID, or whose length field doesn't match the payload, is
   `malformed_pkts` -- a structural failure, distinct from a well-formed but
   disallowed request.
+* An otherwise-valid poll/write whose exact (src IP, MBAP transaction ID,
+  payload bytes) was already seen from the same source within
+  `network.replay_window_s` is `duplicate_pkts` instead of `poll`/`write` --
+  Stage 5's replay signature (a captured, valid-looking command resent
+  verbatim). Checked only on requests that already passed every other
+  policy check, since a captured-and-replayed frame is by definition a
+  well-formed one.
 
 Needs Npcap installed (in WinPcap-compatible mode) on the machine this runs
 on -- without it, scapy raises "winpcap is not installed" the moment
-sniffing actually starts. Confirmed on this dev machine: `get_if_list()`
-returns interfaces fine, but `sniff()`/`AsyncSniffer` fails with exactly
-that error -- meaning Npcap is not actually usable here. This module is
-therefore untested against a live capture; verify it on the real IDS laptop.
+sniffing actually starts. An earlier dev machine hit exactly that failure
+(`get_if_list()` returned interfaces fine, but `sniff()`/`AsyncSniffer`
+raised "winpcap is not installed").
+
+VERIFIED 2026-09-17 on the real IDS laptop (interface "Ethernet",
+172.16.22.102): AsyncSniffer captures real Modbus/TCP traffic to the PLC
+with no exception, and SnifferCollector correctly classified a live mix of
+a legit poll, a legit allowlisted write, and two policy-violating requests
+(FC2 read_discrete_inputs and an out-of-range holding-register read, both
+counted as bad_addr_pkts) -- confirmed all the way through NetworkPolicy
+returning the expected alert verdict.
 """
 from __future__ import annotations
 
@@ -51,7 +71,9 @@ from .base import Collector
 log = logging.getLogger("collector.sniffer")
 
 _READ_FCS = {1, 2, 3, 4}
-_WRITE_FCS = {5, 15}
+_WRITE_FCS = {5, 6, 15, 16}
+_COIL_FCS = {1, 5, 15}
+_REGISTER_FCS = {3, 4, 6, 16}
 _WINDOW_S = 1.0
 _SYN, _ACK = 0x02, 0x10
 
@@ -70,12 +92,30 @@ class SnifferCollector(Collector):
         self.plc_port = int(plc["port"])
         self.coil_ssr = int(plc["coil_ssr"])
         self.hr_heartbeat = int(plc["hr_heartbeat"])
+        # FDIA-mirror registers (ids/bridge.py, plc-config/README.md) --
+        # legitimate WRITE targets, unlike hr_heartbeat (PLC-owned, never
+        # externally written). All are legitimate READ targets, hr_heartbeat
+        # included, since poller.py reads the whole contiguous block.
+        self.mirror_regs = {
+            int(plc["hr_voltage"]), int(plc["hr_current"]), int(plc["hr_rpm"]),
+            int(plc["hr_temp"]), int(plc["hr_power"]),
+        }
+        all_regs = self.mirror_regs | {self.hr_heartbeat}
+        self.reg_read_span = (min(all_regs), max(all_regs))
         self.publish_hz = float(cfg["frame"]["rate_hz"])
+        self.replay_window_s = float(net.get("replay_window_s", 60.0))
 
         self._lock = threading.Lock()
         self._events: deque[tuple[float, str]] = deque()  # (ts, category)
         self._conns: dict[tuple, float] = {}  # 4-tuple -> last-seen ts
         self._sniffer: AsyncSniffer | None = None
+
+        # Replay/duplicate cache -- (src, txn_id) -> (payload, ts). Only ever
+        # touched from _on_packet's thread (scapy's capture thread), so it
+        # needs no lock, unlike _events/_conns which the aggregator thread
+        # also reads.
+        self._seen_pdus: dict[tuple[str, int], tuple[bytes, float]] = {}
+        self._last_prune_ts = 0.0
 
     def _run(self) -> None:
         self._sniffer = AsyncSniffer(
@@ -124,7 +164,7 @@ class SnifferCollector(Collector):
     def _classify_request(self, src: str, payload: bytes) -> str | None:
         if len(payload) < 8:
             return "malformed"
-        _txn, proto_id, length, _unit = struct.unpack(">HHHB", payload[:7])
+        txn, proto_id, length, _unit = struct.unpack(">HHHB", payload[:7])
         if proto_id != 0 or length != len(payload) - 6:
             return "malformed"
 
@@ -139,13 +179,46 @@ class SnifferCollector(Collector):
         if fc in _WRITE_FCS and src not in self.allowlist:
             return "unknown_src"
 
-        expected_addr = (
-            self.coil_ssr if fc in (1, 5, 15) else self.hr_heartbeat if fc in (3, 4) else None
-        )
-        if expected_addr is None or addr != expected_addr:
+        if fc == 2:
+            valid = False  # read discrete inputs -- no valid target on this map at all
+        elif fc in _COIL_FCS:
+            valid = addr == self.coil_ssr
+        elif fc in _WRITE_FCS:  # register write (FC6/16) -- mirror registers only, never heartbeat
+            valid = addr in self.mirror_regs
+        else:  # FC3/4 register read -- whole [addr, addr+count) must fall inside the known register span
+            if len(payload) < 12:
+                return "malformed"  # FC3/4 carry a 2-byte count after the address
+            (count,) = struct.unpack(">H", payload[10:12])
+            lo, hi = self.reg_read_span
+            valid = count > 0 and addr >= lo and addr + count - 1 <= hi
+
+        if not valid:
             return "bad_addr"
 
+        if self._is_replay(src, txn, payload):
+            return "duplicate"
+
         return "write" if fc in _WRITE_FCS else "poll"
+
+    def _is_replay(self, src: str, txn: int, payload: bytes) -> bool:
+        """True if this exact (src, txn_id, payload) was already seen within
+        replay_window_s -- a captured request resent verbatim."""
+        now = time.time()
+        key = (src, txn)
+        prev = self._seen_pdus.get(key)
+        self._seen_pdus[key] = (payload, now)
+
+        if now - self._last_prune_ts > self.replay_window_s:
+            cutoff = now - self.replay_window_s
+            for k, (_, ts) in list(self._seen_pdus.items()):
+                if ts < cutoff:
+                    del self._seen_pdus[k]
+            self._last_prune_ts = now
+
+        if prev is None:
+            return False
+        prev_payload, prev_ts = prev
+        return (now - prev_ts) <= self.replay_window_s and prev_payload == payload
 
     # ---- aggregation: runs on this collector's own _run() thread ---------
     def _publish_window(self) -> None:
@@ -155,7 +228,8 @@ class SnifferCollector(Collector):
             while self._events and self._events[0][0] < cutoff:
                 self._events.popleft()
             counts = dict.fromkeys(
-                ("pkt", "syn", "poll", "write", "unknown_src", "bad_addr", "bad_fc", "malformed"), 0
+                ("pkt", "syn", "poll", "write", "unknown_src", "bad_addr", "bad_fc",
+                 "malformed", "duplicate"), 0
             )
             for _, cat in self._events:
                 counts[cat] += 1
@@ -171,6 +245,7 @@ class SnifferCollector(Collector):
             bad_fc_pkts=counts["bad_fc"],
             bad_addr_pkts=counts["bad_addr"],
             malformed_pkts=counts["malformed"],
+            duplicate_pkts=counts["duplicate"],
             tcp_syn_rate=counts["syn"] / _WINDOW_S,
             tcp_conns=tcp_conns,
         )

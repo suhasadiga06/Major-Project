@@ -1,0 +1,181 @@
+"""Builds the labeled training table for Stage 7 from recorded data.
+
+Two joins, both against data/ids.db (never trust FeatureFrame's own
+`label`/`attack_run_id` columns for this -- see the note below):
+
+1. **Attack labels**, from the `attack_runs` table: attack/lib.py's
+   `labelled_run()` writes start_ts/end_ts there from the ATTACK SCRIPT's
+   own process, completely separate from the IDS pipeline process that's
+   actually recording frames. Nothing syncs the pipeline's in-memory
+   `FrameStore._active_run` across that process boundary -- confirmed by
+   reading the code, not assumed -- so every frame's stored `label` column
+   reads "normal" even during a real, deliberately-run attack. The only
+   correct way to label a frame is to check which `attack_runs` window its
+   timestamp falls inside, which is exactly what this module does. This
+   works regardless of whether the attack script ran on the same machine or
+   a separate one (the real Kali-laptop-vs-IDS-laptop split) -- it's a
+   time-based join, not a process-based one.
+2. **Stage 1-6 verdicts**, from the `stage_verdicts` table: per
+   docs/detection-design.md's own description, Stage 7 is "a classifier
+   over engineered features from stages 1-6," not raw telemetry alone. Each
+   detector's per-tick ok/alert_type/confidence is logged there with the
+   exact same `frame.ts` used to store the frame itself (see
+   ids/pipeline.py's `fusion.process(frame.ts, verdicts)`), so this is an
+   exact-timestamp join, pivoted from long (one row per stage per tick) to
+   wide (one column per stage per tick).
+"""
+from __future__ import annotations
+
+import glob
+import pathlib
+import sqlite3
+
+import pandas as pd
+
+_STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
+
+# Raw signals to carry through as features alongside the stage verdicts --
+# the same underlying data the rule-based stages look at, given directly to
+# the model too so it can find patterns the per-stage thresholds miss.
+_RAW_FEATURES = [
+    "current_a", "voltage_v", "rpm", "rpm_rate", "temp_c", "temp_rate",
+    "heartbeat_rate", "heartbeat_frozen",
+    "pkt_rate", "poll_rate", "write_rate", "tcp_conns", "tcp_syn_rate",
+    "unknown_src_pkts", "bad_fc_pkts", "bad_addr_pkts", "malformed_pkts", "duplicate_pkts",
+    "plc_voltage_v", "plc_current_a", "plc_rpm", "plc_temp_c", "plc_power_w",
+]
+
+
+def _load_frames(data_dir: pathlib.Path) -> pd.DataFrame:
+    files = sorted(glob.glob(str(data_dir / "**" / "*.parquet"), recursive=True))
+    frames = []
+    skipped = []
+    for f in files:
+        try:
+            frames.append(pd.read_parquet(f))
+        except Exception:  # noqa: BLE001 -- a corrupt file (e.g. a footerless one from a hard kill) shouldn't kill the whole build
+            skipped.append(f)
+    if skipped:
+        print(f"[dataset] skipped {len(skipped)} unreadable parquet file(s): {skipped}")
+    if not frames:
+        raise FileNotFoundError(f"no readable parquet files under {data_dir}")
+    df = pd.concat(frames, ignore_index=True).sort_values("ts").reset_index(drop=True)
+    return df.drop_duplicates(subset="ts", keep="first")
+
+
+def _load_attack_runs(db_path: pathlib.Path) -> pd.DataFrame:
+    con = sqlite3.connect(db_path)
+    try:
+        return pd.read_sql_query(
+            "SELECT attack_type, start_ts, end_ts FROM attack_runs WHERE end_ts IS NOT NULL", con
+        )
+    finally:
+        con.close()
+
+
+def _load_verdicts_wide(db_path: pathlib.Path) -> pd.DataFrame:
+    con = sqlite3.connect(db_path)
+    try:
+        long_df = pd.read_sql_query("SELECT ts, stage, ok, alert_type, confidence FROM stage_verdicts", con)
+    finally:
+        con.close()
+    if long_df.empty:
+        return pd.DataFrame(columns=["ts"])
+
+    # one row per (ts, stage) already (fusion logs each stage once per tick) --
+    # pivot stage into columns: s{N}_alert (0/1) and s{N}_confidence.
+    long_df["alert"] = (~long_df["ok"].astype(bool)).astype(int)
+    wide = long_df.pivot_table(index="ts", columns="stage", values=["alert", "confidence"], aggfunc="first")
+    wide.columns = [f"{stage}_{metric}" for metric, stage in wide.columns]
+    wide = wide.reset_index()
+    for stage in _STAGES:
+        for metric in ("alert", "confidence"):
+            col = f"{stage}_{metric}"
+            if col not in wide.columns:
+                wide[col] = 0.0
+    return wide
+
+
+# Attack types whose real signal is a discrete packet burst, not a
+# persistent state -- for these, whole-`attack_runs`-window labeling is
+# WRONG whenever the run has gaps between packets (e.g. attack/replay.py run
+# with a long --interval): the quiet ticks in between look, and ARE,
+# genuinely indistinguishable from normal traffic, so labeling them as the
+# attack anyway is pure noise. Confirmed the hard way (2026-09-17): adding
+# more `replay` runs with longer intervals collapsed normal recall to a
+# FIXED ~0.42 regardless of min_samples_leaf (1 through 50) -- a
+# hyperparameter can't fix a labeling problem. fdia_inject/stealthy_creep
+# are deliberately NOT here: the corrupted register value persists for the
+# whole window even between bridge-write cycles, so whole-window labeling is
+# correct for those. dos_read_flood/dos_conn_flood weren't affected this
+# round (all runs were short/tight), so left as whole-window for now --
+# revisit the same way if a future long-gap variant causes the same issue.
+_BURST_EVIDENCE = {
+    "replay": lambda f: f.get("duplicate_pkts", 0) > 0,
+    "recon_scan": lambda f: (f.get("bad_addr_pkts", 0) > 0) | (f.get("bad_fc_pkts", 0) > 0),
+}
+
+
+def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
+    frame_ts = frames["ts"]
+    label = pd.Series("normal", index=frame_ts.index, dtype=object)
+    for _, run in attack_runs.iterrows():
+        attack_type = run["attack_type"]
+        in_window = (frame_ts >= run["start_ts"]) & (frame_ts <= run["end_ts"])
+        evidence = _BURST_EVIDENCE.get(attack_type)
+        if evidence is not None:
+            in_window = in_window & evidence(frames)
+        label[in_window] = attack_type
+    return label
+
+
+def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db") -> pd.DataFrame:
+    """One row per recorded frame, with a correct `label` column and the
+    full engineered feature set (stage verdicts + raw signals)."""
+    data_dir = pathlib.Path(data_dir)
+    db_path = pathlib.Path(db_path)
+
+    frames = _load_frames(data_dir)
+    attack_runs = _load_attack_runs(db_path)
+    verdicts = _load_verdicts_wide(db_path)
+
+    frames["label"] = _assign_label(frames, attack_runs)
+    df = frames.merge(verdicts, on="ts", how="left")
+
+    verdict_cols = [f"{s}_{m}" for s in _STAGES for m in ("alert", "confidence")]
+    for col in verdict_cols:
+        # 0.0 is a genuinely correct fill here -- "no alert this tick" really
+        # is the meaningful default, unlike the raw sensor columns below.
+        df[col] = df[col].fillna(0.0)
+
+    feature_cols = [c for c in _RAW_FEATURES if c in df.columns] + verdict_cols
+    df[feature_cols] = df[feature_cols].apply(pd.to_numeric, errors="coerce")
+
+    # Drop rows where a core sensor or its FDIA-mirror counterpart is
+    # genuinely missing. Two real causes: (1) most recorded history predates
+    # ids/bridge.py existing at all, so plc_* is NaN for the whole session --
+    # the large majority of what gets dropped; (2) startup warmup, before
+    # that tick's first Arduino reading ever arrived (collectors/base.py
+    # holds the LAST GOOD value once one exists, so a None here only means
+    # "no reading yet this session"). Filling either with 0.0 would fabricate
+    # a physically-implausible reading (0 RPM, 0V, 0C) that manufactures a
+    # fake gap against a real plc_* value or vice versa -- confirmed the hard
+    # way: training on the fabricated-zero version made normal recall
+    # collapse to ~20% (every pre-bridge/warmup "normal" row looked exactly
+    # like a fake FDIA mismatch to the model). Dropping these rows fixed it
+    # completely (accuracy 0.25 -> 0.87) -- losing pre-bridge history from
+    # training is a far smaller cost than that.
+    _core = ["current_a", "voltage_v", "rpm", "temp_c",
+             "plc_current_a", "plc_voltage_v", "plc_rpm", "plc_temp_c"]
+    before = len(df)
+    df = df.dropna(subset=[c for c in _core if c in df.columns])
+    dropped = before - len(df)
+    if dropped:
+        print(f"[dataset] dropped {dropped} rows with a missing core sensor reading "
+              f"(startup warmup, not fabricated as 0.0)")
+
+    return df[["ts", "label"] + feature_cols]
+
+
+def feature_columns(df: pd.DataFrame) -> list[str]:
+    return [c for c in df.columns if c not in ("ts", "label")]

@@ -14,11 +14,19 @@ Voltage/current come from ZMPT101B + ACS712 on this same board -- PZEM-004T
 is abandoned (see CLAUDE.md), so this collector is now the only source for
 current_a/voltage_v as well as rpm/temp_c. power_w and pf are not computed
 here (no true power-factor measurement) and stay None.
+
+Also computes rpm_rate/temp_rate (simple delta/dt between consecutive valid
+readings) -- FeatureFrame declares both and Stage 3 (rate_of_change) checks
+them, but until this collector filled them in, nothing anywhere in the
+codebase ever did; Stage 3 silently skipped every single frame regardless
+of what the motor was doing. Same None-means-not-observed convention as
+elsewhere: only computed once two consecutive valid readings exist.
 """
 from __future__ import annotations
 
 import logging
 import re
+import time
 
 import serial
 
@@ -52,6 +60,10 @@ class ArduinoCollector(Collector):
         s = cfg["serial"]["arduino"]
         self.port = s["port"]
         self.baud = int(s["baud"])
+        self._prev_rpm: float | None = None
+        self._prev_rpm_ts: float | None = None
+        self._prev_temp: float | None = None
+        self._prev_temp_ts: float | None = None
 
     # one physical link -> one age, mapped onto every frame field it feeds
     def snapshot(self) -> dict:
@@ -75,4 +87,21 @@ class ArduinoCollector(Collector):
                 reading = _parse_line(line)
                 if reading["voltage_v"] is None:
                     continue  # torn line mid-write; wait for the next one
+
+                now = time.time()
+                reading["rpm_rate"] = self._delta(reading["rpm"], now, "_prev_rpm", "_prev_rpm_ts")
+                reading["temp_rate"] = self._delta(reading["temp_c"], now, "_prev_temp", "_prev_temp_ts")
                 self._publish(**reading)
+
+    def _delta(self, value: float | None, now: float, val_attr: str, ts_attr: str) -> float | None:
+        """d(value)/dt since the last valid reading of this same signal."""
+        prev_value, prev_ts = getattr(self, val_attr), getattr(self, ts_attr)
+        rate = None
+        if value is not None:
+            if prev_value is not None and prev_ts is not None:
+                dt = now - prev_ts
+                if dt > 0:
+                    rate = (value - prev_value) / dt
+            setattr(self, val_attr, value)
+            setattr(self, ts_attr, now)
+        return rate

@@ -27,12 +27,13 @@ log = logging.getLogger("pipeline")
 class Pipeline:
     def __init__(self, cfg: dict,
                  collectors: list[Collector] | None = None,
-                 detectors: list[Detector] | None = None) -> None:
+                 detectors: list[Detector] | None = None,
+                 shadow_stages: frozenset[str] = frozenset()) -> None:
         self.cfg = cfg
         self.collectors = collectors or []
         self.detectors = detectors or []
         self.store = FrameStore(cfg)
-        self.fusion = Fusion(self.store)
+        self.fusion = Fusion(self.store, shadow_stages=shadow_stages)
         self.period = 1.0 / float(cfg["frame"]["rate_hz"])
         self._running = False
 
@@ -44,6 +45,15 @@ class Pipeline:
         self._tick_count = 0
         self._started_at: float | None = None
 
+        # coil0_edge/time_since_edge computed here, not in poller.py -- see
+        # that collector's docstring for why per-collector edge detection is
+        # racy (two independent unsynchronized polling loops can silently
+        # drop a single-tick edge). Comparing consecutive ASSEMBLED frames on
+        # this one deterministic loop can't drop a transition, only detect
+        # it up to one tick late.
+        self._prev_coil0_cmd: bool | None = None
+        self._last_edge_ts: float | None = None
+
     def _assemble(self) -> FeatureFrame:
         frame = FeatureFrame(ts=time.time())
         for c in self.collectors:
@@ -51,6 +61,15 @@ class Pipeline:
             for k, v in snap.items():
                 if hasattr(frame, k):
                     setattr(frame, k, v)
+
+        if frame.coil0_cmd is not None:
+            if self._prev_coil0_cmd is not None and frame.coil0_cmd != self._prev_coil0_cmd:
+                frame.coil0_edge = "off_to_on" if frame.coil0_cmd else "on_to_off"
+                self._last_edge_ts = frame.ts
+            self._prev_coil0_cmd = frame.coil0_cmd
+        frame.time_since_edge = (
+            (frame.ts - self._last_edge_ts) if self._last_edge_ts is not None else float("inf")
+        )
         return frame
 
     def run(self) -> None:
@@ -64,7 +83,15 @@ class Pipeline:
             next_tick = time.monotonic()
             while self._running:
                 frame = self._assemble()
-                verdicts = [d.check(frame) for d in self.detectors]
+                # Sequential, not a flat list comprehension, so a detector
+                # with needs_prior_verdicts=True (Stage 7) can see THIS
+                # SAME TICK's earlier verdicts -- see Detector.needs_prior_verdicts.
+                verdicts: list[Verdict] = []
+                verdicts_by_stage: dict[str, Verdict] = {}
+                for d in self.detectors:
+                    v = d.check(frame, verdicts_by_stage) if d.needs_prior_verdicts else d.check(frame)
+                    verdicts.append(v)
+                    verdicts_by_stage[d.stage] = v
                 incident = self.fusion.process(frame.ts, verdicts)
                 if incident:
                     log.warning("INCIDENT %s %s conf=%.2f%s",

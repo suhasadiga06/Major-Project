@@ -44,6 +44,13 @@ class Detector(abc.ABC):
     stage: str = "sX"
     name: str = "detector"
 
+    # True only for Stage 7 (ids/detectors/s7_ml.py) -- it's trained on the
+    # OTHER stages' own verdicts for the same tick ("a classifier over
+    # engineered features from stages 1-6", per docs/detection-design.md),
+    # so unlike every other detector it needs them as input. Pipeline.run()
+    # checks this flag to decide whether to pass verdicts_by_stage.
+    needs_prior_verdicts: bool = False
+
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
         self.th = cfg.get("thresholds", {})

@@ -8,6 +8,16 @@ plc:
   unit_id: 1              # TODO: confirm in OpenPLC Settings
   coil_ssr: 0             # %QX0.0  SSR_Control  (R/W)  -- the attack target
   hr_heartbeat: 0         # %QW0    Heartbeat    (R)    -- free-running 0..30000
+  # FDIA target (plc-config/README.md "FDIA target" section) -- NOT YET
+  # DEPLOYED to the Pi as of 2026-09-17. These addresses match the new
+  # registers added to plc-config/scada_target.st, but that program hasn't
+  # been uploaded/compiled/started there yet -- ids/bridge.py and Stage 6c/6e
+  # will fail Modbus reads/writes against these until it is.
+  hr_voltage: 1            # %QW1  Voltage_x10        (R/W) -- volts * 10
+  hr_current: 2            # %QW2  Current_x100       (R/W) -- amps * 100
+  hr_rpm: 3                # %QW3  RPM_raw            (R/W) -- rpm, unscaled
+  hr_temp: 4                # %QW4  Temp_x10           (R/W) -- deg C * 10
+  hr_power: 5               # %QW5  ApparentPower_x10  (R/W) -- watts (V*I) * 10
 
 network:
   ids_host: "172.16.22.102"     # this laptop's Ethernet IP -- traffic to plc.ip actually routes via Ethernet, not Wi-Fi (verified with Find-NetRoute); re-check each session, DHCP
@@ -15,6 +25,7 @@ network:
     - "172.16.22.102"           # this laptop -- it's currently the only thing writing coil 0 (hmi/), so it's its own "legitimate master" for now
   sniff_interface: "Ethernet"   # actual route to plc.ip goes via this adapter (Realtek PCIe GbE), NOT Wi-Fi -- verified with `Find-NetRoute -RemoteIPAddress <plc.ip>`; re-check if this laptop's network path changes
   sniff_bpf: "tcp port 502"
+  replay_window_s: 60           # Stage 5: how long an exact (src, MBAP txn_id, payload) is remembered for duplicate/replay detection
 
 serial:
   arduino:
@@ -29,37 +40,153 @@ serial:
 frame:
   rate_hz: 10             # feature-frame assembly rate
 
-# All thresholds below are PLACEHOLDERS -- calibrate from a normal-operation recording
-# (build-order step 4) before trusting Stages 2/3/6.
+# Calibrated 2026-09-17 from data/normal/ recordings (4 valid sessions,
+# 2026-09-15 + 2026-09-17, ~15.4k frames total -- 4 other sessions were
+# unreadable/corrupt, root-caused and fixed in ids/run.py: an uncaught
+# exception skipped store.close(), leaving the parquet writer's footer
+# unwritten). RUNNING-STATE update (2026-09-17, later same day): two short
+# live sessions with the SSR actually commanded on (~885 running-state
+# frames total, two independent runs, see ids/collectors/arduino.py's
+# rpm_rate/temp_rate fix which this data also exercised) -- values below
+# marked "calibrated" reflect real data (idle, running, or both as noted);
+# "placeholder" values still await either more running-state volume or
+# physical hardware confirmation (see rpm note).
 thresholds:
-  rpm_running_min: 200
-  rpm_stopped_max: 20
-  rpm_max: 3000
-  rpm_rate_max_per_s: 4000
-  temp_c_min: 0
-  temp_c_max: 60
-  temp_rate_max_per_s: 5
+  rpm_running_min: 200        # placeholder -- not yet consumed by any stage (reserved for Stage 6a)
+  rpm_stopped_max: 20         # placeholder -- not yet consumed by any stage (reserved for Stage 6a); real idle data never exceeded 0
+  # rpm_max: calibrated -- real running RPM measured 16,000-16,841 across two
+  # independent sessions (remarkably repeatable). The OLD placeholder (3000)
+  # was actively wrong -- it alerted on every single legitimate running
+  # frame; this is now the single most-consequential fix in this file.
+  # UNRESOLVED CAVEAT: CLAUDE.md documents the motor's no-load speed as
+  # running *above* its rated 18,000 RPM -- our measured value doesn't
+  # confirm that. A second magnet was added to the speed-sensor pickup on
+  # 2026-09-16 for denser pulse counting, but the sketch's SLOTS_PER_REV
+  # constant was never updated from 1 to match (flagged, not yet fixed, in
+  # CLAUDE.md). If that mismatch is real, every RPM reading here is 2x the
+  # true value (true speed ~8,100 RPM, well *under* rated -- a bigger
+  # discrepancy, not a smaller one). Either way this threshold correctly
+  # bounds whatever the collector actually reports today; it needs revisiting
+  # if the sketch's SLOTS_PER_REV / magnet count changes, since that would
+  # shift the collector's output, not the real motor.
+  rpm_max: 20000
+  # rpm_rate_max_per_s: calibrated -- real transients (spin-up/coast-down)
+  # measured -7343 to +23521 RPM/s. The OLD placeholder (4000) was also
+  # actively wrong in the opposite direction from rpm_max: now that Stage 3
+  # is actually wired up (see arduino.py fix), it would have flagged every
+  # legitimate motor start as `rpm_rate_exceeded`. Ceiling set with margin
+  # above the observed spin-up peak.
+  rpm_rate_max_per_s: 30000
+  # temp_c: calibrated -- idle data ranged 26.9-36.8C (n=13723), running data
+  # plateaued ~33.5-35.0C after roughly a minute (n=885) -- both comfortably
+  # inside this range already, no change needed from the idle-only pass.
+  temp_c_min: 15
+  temp_c_max: 45
+  # temp_rate_max_per_s: real running data's 1st/99th percentiles are tiny
+  # (-0.3 to +0.2 C/s -- DHT11 is coarse and slow, this tracks). A handful
+  # of outlier ticks hit +-28C/s; traced to the exact rows (see git history/
+  # session notes) and root-caused: temp_c reads exactly half the true value
+  # (17.0 instead of 34.0) for 3-5 consecutive ticks before snapping back --
+  # a classic DHT11 single-bit-corruption misread, not a collector timing
+  # artifact. It lands inside the sketch's 0-50C valid-range gate (CLAUDE.md),
+  # so that gate doesn't catch it -- only a rate-of-change check like this one
+  # can. Left tight (5 -> 4) deliberately: Stage 3 flagging this IS correct
+  # behaviour (a value teleporting between physically implausible points),
+  # not something to calibrate away. Worth a note back to the EEE/sketch side
+  # that the valid-range gate alone won't catch a plausible-but-corrupted
+  # DHT11 read -- would need its own plausibility check (e.g. reject a read
+  # that jumps too far from the last good one) to fix at the source.
+  temp_rate_max_per_s: 4
   # current_a: no-load profile from CLAUDE.md is ~0.1-0.13A idle, ~1.2A
-  # running, ~2.9A momentary inrush -- ceiling set well above inrush until
-  # a real recording tightens it.
+  # running, ~2.9A momentary inrush. Real running data here measured a
+  # *stable* ~0.76-0.77A (n=885, both sessions agree) -- lower than
+  # CLAUDE.md's ~1.2A reference but consistent with itself; the true
+  # inrush spike likely wasn't well captured at 10Hz sampling starting
+  # after the write. Ceiling left at the documented-inrush-derived
+  # placeholder rather than tightened, since a real inrush event isn't
+  # confirmed in this data yet.
   current_a_max: 5.0
   # voltage_v: ZMPT101B reads the SSR's load (motor) side, so OFF is a
-  # floating ~7-10V (known unfixed issue, see CLAUDE.md), not 0 -- floor is
-  # set below that noise floor, not at 0.
+  # floating voltage, not 0. Floor calibrated from idle data: 3.41-6.05V
+  # (n=13769) across 4 sessions. Ceiling now calibrated from real running
+  # data too: measured 227-241V (n=885, two sessions), matching CLAUDE.md's
+  # documented ~226-227V steady state with normal mains variation -- margin
+  # kept above the observed 240.72V max.
   voltage_v_min: 3.0
-  voltage_v_max: 250.0
-  heartbeat_rate_min_per_s: 30
-  heartbeat_rate_max_per_s: 70
+  voltage_v_max: 260.0
+  # heartbeat_rate: calibrated -- real idle data ranged 32.9-80.2 reg/s
+  # (n=14350; noisy because poller.py's own poll interval jitters, not
+  # because the PLC's scan rate varies). The OLD 30/70 bounds were already
+  # wrong -- real data's max (80.2) exceeded the old ceiling (70), meaning
+  # Stage 4 would have false-alarmed on ordinary jitter. Widened with margin
+  # outside the observed range.
+  heartbeat_rate_min_per_s: 20
+  heartbeat_rate_max_per_s: 90
   heartbeat_frozen_after_s: 1.0
-  poll_rate_max_per_s: 50
-  write_rate_max_per_s: 5
-  tcp_conns_max: 5
-  tcp_syn_rate_max_per_s: 20
+  # poll_rate/tcp_conns/tcp_syn_rate: calibrated -- idle-session traffic
+  # (this IDS's own poller.py + hmi/'s status polling, no attack running)
+  # measured poll_rate up to 37/s, tcp_conns up to 4, tcp_syn_rate up to 3/s
+  # (n=15411). Ceilings kept above these with headroom for legitimate burst
+  # variance while staying meaningfully tighter than the old blanket
+  # placeholders, especially tcp_syn_rate_max_per_s (was 20, 6-7x real
+  # observed peak) so an actual SYN flood attack script has to clear a much
+  # lower bar to register.
+  poll_rate_max_per_s: 55
+  write_rate_max_per_s: 5     # placeholder -- data has 0 writes throughout (SSR never toggled during these recordings); can't calibrate a real write-flood ceiling from silence
+  tcp_conns_max: 6
+  tcp_syn_rate_max_per_s: 10
+  # min_operator_gap_s: placeholder -- data has 0 coil writes throughout (see
+  # note above), so there's no real human click-to-click timing to calibrate
+  # from yet. A human toggling hmi/'s button twice in a row realistically
+  # takes longer than this; anything faster reads as scripted, not manual.
+  min_operator_gap_s: 1.0
+
+  # Stage 6a/6b (physics validation) -- calibrated 2026-09-17 from two real
+  # transients (one off_to_on, one on_to_off) in data/normal/2026-09-17/
+  # frames_1436*-1438*. Electrical response (current_a) settles within <1s
+  # in EITHER direction; mechanical response (rpm) is asymmetric -- spin-up
+  # reaches a clearly-"on" value within ~2.3s, but coast-down is much slower
+  # (still ~2100 RPM, nowhere near 0, at the 7.9s mark of the one recorded
+  # session -- extrapolated, not confirmed to fully settle). Grace periods
+  # below use each signal's own settling time, not one blanket value, so 6a
+  # doesn't false-alarm during a legitimate start/stop.
+  state_grace_current_s: 1.5    # current_a settles within <1s either direction; margin above that
+  # state_grace_rpm_up_s: widened 4.0 -> 6.0 after a LIVE run (2026-09-17,
+  # watched via stage_verdicts in data/ids.db at full 10Hz, not a replay)
+  # caught 2 real false-positive ticks at dt=+4.17/+4.28s (unexpected_transient,
+  # rpm_rate ~3061) -- this run's spin-up settling tail ran slightly past the
+  # first-calibration run's ~2.3-2.8s, past the old 4.0s grace. Real
+  # session-to-session variability; margin widened rather than cut close.
+  state_grace_rpm_up_s: 6.0
+  state_grace_rpm_down_s: 15.0  # verified live (2026-09-17): 0 false positives across a full coast-down + 19s window
+  current_on_min_a: 0.3         # between idle ~0.06A and running ~0.76-0.77A/inrush ~1.94A
+  rpm_on_min: 1000               # between stopped 0 and any real running reading (>13,000 within 2.3s of spin-up)
+  # transient_rpm_rate_min: floor for "real movement is happening" (6b).
+  # Real steady-state rpm_rate jitter measured up to ~1188 RPM/s (sensor
+  # noise, not motion) -- set with 2x+ margin above that so 6b doesn't
+  # mistake ordinary jitter for a physical transient. Real transients
+  # (spin-up) measured >10,000 RPM/s, comfortably above this floor.
+  transient_rpm_rate_min: 2500
+
+  # Stage 6c/6e (FDIA target, see ids/bridge.py + plc-config/README.md) --
+  # tolerances not yet calibrated from a live corrupted-register test as of
+  # 2026-09-17 (design values: absolute floor + a relative percentage, the
+  # floor matters most near zero where a % tolerance alone is too tight).
+  # Each comparison is `abs(reported - truth) > max(floor, truth * pct)`.
+  plc_mirror_max_age_s: 5.0   # ids/bridge.py writes at 2Hz; anything older than this is a dead/disconnected bridge, not FDIA
+  fdia_voltage_tol_v: 10.0
+  fdia_voltage_tol_pct: 0.10
+  fdia_current_tol_a: 0.15
+  fdia_current_tol_pct: 0.15
+  fdia_rpm_tol_rpm: 300
+  fdia_rpm_tol_pct: 0.05
+  fdia_temp_tol_c: 2.5        # DHT11 itself is +-2C; a bit of margin on top for bridge latency
+  fdia_power_tol_w: 3.0
+  fdia_power_tol_pct: 0.08
 
 storage:
   data_dir: "data"
   db_path: "data/ids.db"
-  parquet_rotate_minutes: 60
   run_label: "normal"    # "normal" | "attacks" -- subdir under data/ for this session
 
 dashboard:
