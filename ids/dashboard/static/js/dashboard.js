@@ -6,10 +6,15 @@ const STAGE_ORDER = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];
 const SHADOW_STAGES = ["s7"]; // computed live, excluded from incident-triggering -- see ids/fusion.py
 
 const KPIS = [
-  { key: "voltage_v", ageKey: "pzem_age", label: "Voltage", unit: "V", digits: 1, spark: true },
-  { key: "current_a", ageKey: "pzem_age", label: "Current", unit: "A", digits: 2, spark: true },
-  { key: "temp_c", ageKey: "temp_age", label: "Temperature", unit: "°C", digits: 1, spark: true },
-  { key: "rpm", ageKey: "rpm_age", label: "RPM", unit: "", digits: 0, spark: true },
+  { key: "voltage_v", ageKey: "pzem_age", label: "Voltage (sensor)", unit: "V", digits: 1, spark: true },
+  { key: "plc_voltage_v", ageKey: "plc_mirror_age", label: "Voltage (PLC-reported)", unit: "V", digits: 1, spark: true },
+  { key: "current_a", ageKey: "pzem_age", label: "Current (sensor)", unit: "A", digits: 2, spark: true },
+  { key: "plc_current_a", ageKey: "plc_mirror_age", label: "Current (PLC-reported)", unit: "A", digits: 2, spark: true },
+  { key: "temp_c", ageKey: "temp_age", label: "Temperature (sensor)", unit: "°C", digits: 1, spark: true },
+  { key: "plc_temp_c", ageKey: "plc_mirror_age", label: "Temperature (PLC-reported)", unit: "°C", digits: 1, spark: true },
+  { key: "rpm", ageKey: "rpm_age", label: "RPM (sensor)", unit: "", digits: 0, spark: true },
+  { key: "plc_rpm", ageKey: "plc_mirror_age", label: "RPM (PLC-reported)", unit: "", digits: 0, spark: true },
+  { key: "plc_power_w", ageKey: "plc_mirror_age", label: "Power (PLC-reported)", unit: "W", digits: 1, spark: true },
   { key: "heartbeat_rate", ageKey: null, label: "Heartbeat", unit: "/s", digits: 1, spark: false },
   { key: "coil0_cmd", ageKey: "coil0_cmd_age", label: "SSR commanded", unit: "", digits: null, spark: false },
 ];

@@ -61,7 +61,7 @@ class PhysicsValidation(Detector):
     def check(self, frame: FeatureFrame) -> Verdict:
         th = self.th
         severities: dict[str, float] = {}
-        evidence: dict[str, float] = {}
+        evidence: dict[str, float | str] = {}
         cmd = frame.coil0_cmd
         tse = frame.time_since_edge
 
@@ -133,4 +133,27 @@ class PhysicsValidation(Detector):
             return Verdict.ok(self.stage)
 
         worst_type, worst_confidence = max(severities.items(), key=lambda kv: kv[1])
+        evidence["why"] = self._explain(worst_type, evidence, cmd)
         return Verdict.alert(self.stage, alert_type=worst_type, confidence=worst_confidence, **evidence)
+
+    @staticmethod
+    def _explain(alert_type: str, evidence: dict[str, float], cmd: bool | None) -> str:
+        """Human-readable one-liner for the dashboard's incident feed --
+        without this, the UI falls back to 'No data yet' even though the
+        actual mismatched numbers are already sitting in `evidence`."""
+        cmd_word = "on" if cmd else "off"
+        if alert_type == "state_mismatch_current":
+            return f"commanded {cmd_word} but current reads {evidence['current_a']:.2f}A"
+        if alert_type == "state_mismatch_rpm":
+            return f"commanded {cmd_word} but RPM reads {evidence['rpm']:.0f}"
+        if alert_type == "no_transient_after_command":
+            return f"commanded {cmd_word} but no real movement followed"
+        if alert_type == "unexpected_transient":
+            return f"real movement (rpm_rate={evidence['rpm_rate']:.0f}/s) with no recent command"
+        if alert_type == "power_inconsistent":
+            return (f"PLC reports {evidence['plc_power_w']:.1f}W, but its own "
+                    f"voltage*current implies {evidence['expected_power_w']:.1f}W")
+        if alert_type.startswith("fdia_") and alert_type.endswith("_mismatch"):
+            name = alert_type.removeprefix("fdia_").removesuffix("_mismatch")
+            return f"PLC reports {name} = {evidence[f'plc_{name}']:.1f}, but the real sensor reads {evidence[f'true_{name}']:.1f}"
+        return alert_type
