@@ -3,7 +3,7 @@
 # See docs/detection-design.md and plc-config/README.md.
 
 plc:
-  ip: "172.16.10.28"      # from `hostname -I` on the Pi (college WiFi / GAT-Connect) — re-check each session, DHCP
+  ip: "172.16.6.92"       # from `hostname -I` on the Pi (college WiFi / GAT-Connect) — re-check each session, DHCP
   port: 502
   unit_id: 1              # TODO: confirm in OpenPLC Settings
   coil_ssr: 0             # %QX0.0  SSR_Control  (R/W)  -- the attack target
