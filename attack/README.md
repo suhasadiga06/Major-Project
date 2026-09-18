@@ -59,3 +59,21 @@ python attack/dos_flood.py --mode write-flood --yes   # physically cycles the SS
 
 Both flood attacks are ready to exercise Stage 4 (availability/heartbeat)
 once that detector exists -- see `ids/README.md`.
+
+## `label_remote_run.py`
+
+Run on the IDS laptop, after a Kali-side run of `unauthorized_write.py` or
+`dos_flood.py --mode write-flood` finishes, to record the attack window into
+`data/ids.db`'s `attack_runs` table -- the thing Kali-side runs can't do
+themselves (no shared filesystem/db, see `lib.py`'s note above). Note the
+wall-clock start/end time on Kali, then:
+
+```
+python attack/label_remote_run.py unauthorized_write \
+    --start 1758123456.0 --end 1758123468.5 \
+    --notes "run from Kali, non-allowlisted host"
+```
+
+`ids/ml/dataset.py` labels frames by joining against `attack_runs`' windows
+offline, so this works retroactively -- no need to re-run anything on the
+IDS laptop first.
