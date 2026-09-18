@@ -66,6 +66,7 @@ class PollerCollector(Collector):
         self._prev_hb: int | None = None
         self._prev_hb_ts: float | None = None
         self._last_hb_change_ts: float | None = None
+        self._prev_mirror_available: bool | None = None
 
     @staticmethod
     def _to_signed(value: int) -> int:
@@ -103,6 +104,25 @@ class PollerCollector(Collector):
             self._block_base, count=self._block_count, device_id=self.device_id
         )
         mirror_available = not regs.isError()
+        # Logged only on a True<->False transition (not every tick at
+        # poll_hz) -- this used to be silent (log.debug, invisible at the
+        # default INFO level), which made "plc_* stuck at --" look like it
+        # had no cause. Most likely reasons for False: scada_target.st's
+        # mirror registers (%QW1-%QW5) genuinely aren't available on the Pi
+        # right now (e.g. after a reboot/reflash -- see plc-config/README.md
+        # "FDIA target"), or ids/bridge.py hasn't written them yet since its
+        # own startup (first write initializes them as generic memory).
+        if mirror_available != self._prev_mirror_available:
+            if mirror_available:
+                log.info("FDIA-mirror register block now readable (regs %s-%s)",
+                          self._block_base, self._block_base + self._block_count - 1)
+            else:
+                log.warning(
+                    "FDIA-mirror register block unreadable (regs %s-%s): %s -- "
+                    "falling back to heartbeat-only; plc_* fields will stay None",
+                    self._block_base, self._block_base + self._block_count - 1, regs,
+                )
+            self._prev_mirror_available = mirror_available
         if not mirror_available:
             regs = self._client.read_holding_registers(
                 self.hr_heartbeat, count=1, device_id=self.device_id

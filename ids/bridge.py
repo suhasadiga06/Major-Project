@@ -54,6 +54,7 @@ class FDIABridge:
         self._client = ModbusTcpClient(self.ip, port=self.port)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._prev_write_ok: bool | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -115,5 +116,19 @@ class FDIABridge:
         values[self.hr_power - base] = to_reg(power, 10)
 
         result = self._client.write_registers(base, values, device_id=self.device_id)
-        if result.isError():
-            log.debug("Modbus write error at register block starting %s", base)
+        write_ok = not result.isError()
+        # Transition-only logging, same reasoning as poller.py's mirror-read
+        # log -- this was log.debug (invisible at default INFO level), so a
+        # persistently failing bridge write looked identical to "no error at
+        # all" from the console, even though it's the other half of why
+        # poller.py's mirror-register READ never succeeds either.
+        if write_ok != self._prev_write_ok:
+            if write_ok:
+                log.info("FDIA-mirror register write succeeded (regs %s-%s)", base, base + 4)
+            else:
+                log.warning(
+                    "FDIA-mirror register write failed at block starting %s: %s -- "
+                    "PLC-reported (plc_*) values will never populate until this succeeds",
+                    base, result,
+                )
+            self._prev_write_ok = write_ok
