@@ -11,6 +11,7 @@ single source of truth -- never hardcode an IP in an attack script.
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import sqlite3
 import sys
@@ -21,14 +22,47 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ids.config import load as load_config  # noqa: E402
 from pymodbus.client import ModbusTcpClient  # noqa: E402
 
+# Set ATTACK_VIA_GATEWAY=1 to route every attack script through the active
+# defense layer (ids/gateway.py) instead of hitting the PLC directly -- the
+# "after" side of the before/after security demo. Same attack, same flags;
+# only the wire path changes. The gateway forwards allowed traffic to the
+# real PLC unchanged, so this is a single env var, not a config edit, and
+# nothing about the attack scripts themselves needs to know it's happening.
+_VIA_GATEWAY = os.environ.get("ATTACK_VIA_GATEWAY") == "1"
+
+
+def target(cfg: dict | None = None) -> tuple[str, int]:
+    """(ip, port) to dial for Modbus traffic -- the real PLC directly, or
+    the active-defense gateway when ATTACK_VIA_GATEWAY=1 (see module
+    docstring). Every attack script gets its connection target from here
+    rather than reading plc['ip']/plc['port'] directly, so the env var
+    reliably covers scripts that open their own raw socket too, not just
+    the ones going through plc_client(). Needs the FULL config (not a
+    partial {"plc": ...} dict) -- callers that only have the plc sub-block
+    in hand should pass the whole cfg they already loaded, or omit it here
+    to load fresh."""
+    cfg = cfg or load_config()
+    if _VIA_GATEWAY:
+        gw = cfg["gateway"]
+        # The gateway runs ON THE IDS LAPTOP, not the PLC -- it usually binds
+        # 0.0.0.0 (all interfaces), which isn't itself a dialable address for
+        # a remote client, so a real IP to connect TO has to come from
+        # network.ids_host (documented there as "this laptop's Ethernet IP"),
+        # never from listen_host.
+        ip = gw["listen_host"] if gw["listen_host"] not in ("0.0.0.0", "::") else cfg["network"]["ids_host"]
+        print(f"[lib] ATTACK_VIA_GATEWAY=1 -- routing through the gateway at {ip}:{gw['listen_port']} instead of the PLC directly")
+        return ip, gw["listen_port"]
+    return cfg["plc"]["ip"], cfg["plc"]["port"]
+
 
 def plc_client(cfg: dict | None = None) -> tuple[ModbusTcpClient, dict]:
     """A connected ModbusTcpClient + the `plc:` config block it was built from."""
     cfg = cfg or load_config()
     plc = cfg["plc"]
-    client = ModbusTcpClient(plc["ip"], port=plc["port"])
+    ip, port = target(cfg)
+    client = ModbusTcpClient(ip, port=port)
     if not client.connect():
-        raise ConnectionError(f"could not reach PLC at {plc['ip']}:{plc['port']}")
+        raise ConnectionError(f"could not reach {'gateway' if _VIA_GATEWAY else 'PLC'} at {ip}:{port}")
     return client, plc
 
 

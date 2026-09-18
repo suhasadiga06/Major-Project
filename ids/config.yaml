@@ -193,3 +193,17 @@ dashboard:
   enabled: true
   host: "127.0.0.1"   # loopback only -- this is an operator view, not exposed on the LAN
   port: 5051           # hmi/ uses 5050; keep these distinct if both run at once
+
+# Active defense layer (see ids/gateway.py) -- a Modbus TCP proxy in front
+# of the real PLC, separate from the passive IDS pipeline above. Clients
+# (attack scripts, HMI) point at listen_port instead of plc.port directly to
+# go through it. The gateway process always runs once started; whether it
+# actually ENFORCES anything is a runtime toggle (state_path), flippable
+# from the dashboard -- OFF is pure passthrough (today's proven-vulnerable
+# behaviour), ON actively rejects violations instead of only alerting on
+# them. See CLAUDE.md's "Active defense layer" section for the full design.
+gateway:
+  enabled: true
+  listen_host: "0.0.0.0"
+  listen_port: 5502
+  state_path: "data/gateway_state.json"

@@ -29,7 +29,6 @@ import sys
 import time
 
 from lib import labelled_run, load_config, plc_client
-from pymodbus.client import ModbusTcpClient
 
 _WRITE_FLOOD_MAX_HZ = 5.0  # hard cap -- see module docstring
 
@@ -42,10 +41,9 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def write_flood(plc: dict, duration: float) -> None:
-    client = ModbusTcpClient(plc["ip"], port=plc["port"])
-    if not client.connect():
-        raise ConnectionError(f"could not reach PLC at {plc['ip']}:{plc['port']}")
+def write_flood(cfg: dict, duration: float) -> None:
+    plc = cfg["plc"]
+    client, _ = plc_client(cfg)
     period = 1.0 / _WRITE_FLOOD_MAX_HZ
     sent = 0
     state = False
@@ -75,7 +73,7 @@ def main() -> int:
         return 0
 
     with labelled_run("dos_write_flood", params=vars(args)):
-        write_flood(plc, args.duration)
+        write_flood(cfg, args.duration)
     return 0
 
 

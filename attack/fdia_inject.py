@@ -44,12 +44,13 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def inject(plc: dict, register: str, value: float, hold: float) -> None:
+def inject(cfg: dict, register: str, value: float, hold: float) -> None:
+    plc = cfg["plc"]
     key, scale = _REGISTERS[register]
     addr = plc[key]
     reg_value = max(-32768, min(32767, round(value * scale)))
 
-    client, _ = plc_client({"plc": plc})
+    client, _ = plc_client(cfg)
     try:
         t0 = time.monotonic()
         writes = 0
@@ -78,7 +79,7 @@ def main() -> int:
         return 0
 
     with labelled_run("fdia_inject", params=vars(args)):
-        inject(plc, args.register, args.value, args.hold)
+        inject(cfg, args.register, args.value, args.hold)
     return 0
 
 

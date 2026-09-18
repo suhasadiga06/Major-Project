@@ -40,11 +40,12 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def creep(plc: dict, register: str, target: float, duration: float) -> None:
+def creep(cfg: dict, register: str, target: float, duration: float) -> None:
+    plc = cfg["plc"]
     key, scale = _REGISTERS[register]
     addr = plc[key]
 
-    client, _ = plc_client({"plc": plc})
+    client, _ = plc_client(cfg)
     try:
         current = client.read_holding_registers(addr, count=1, device_id=plc["unit_id"])
         raw = current.registers[0]
@@ -76,7 +77,7 @@ def main() -> int:
         return 0
 
     with labelled_run("stealthy_creep", params=vars(args)):
-        creep(plc, args.register, args.target, args.duration)
+        creep(cfg, args.register, args.target, args.duration)
     return 0
 
 

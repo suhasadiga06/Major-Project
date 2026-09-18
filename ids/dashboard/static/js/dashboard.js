@@ -21,6 +21,8 @@ const KPIS = [
 
 const history = Object.fromEntries(KPIS.filter((k) => k.spark).map((k) => [k.key, []]));
 
+const gatewayToggle = document.getElementById("gateway-toggle");
+const gatewayToggleState = document.getElementById("gateway-toggle-state");
 const connBadge = document.getElementById("conn-badge");
 const clockEl = document.getElementById("clock");
 const kpiGrid = document.getElementById("kpi-grid");
@@ -224,6 +226,37 @@ function renderIncidents(incidents) {
     .join("");
 }
 
+function renderGatewayState(enabled) {
+  gatewayToggle.dataset.state = enabled ? "on" : "off";
+  gatewayToggle.setAttribute("aria-pressed", String(enabled));
+  gatewayToggleState.textContent = enabled ? "ON" : "OFF";
+}
+
+async function pollGatewayState() {
+  try {
+    const res = await fetch("/api/gateway/state", { cache: "no-store" });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const data = await res.json();
+    renderGatewayState(data.security_enabled);
+  } catch (err) {
+    gatewayToggle.dataset.state = "unknown";
+    gatewayToggleState.textContent = "?";
+  }
+}
+
+gatewayToggle.addEventListener("click", async () => {
+  gatewayToggle.disabled = true;
+  try {
+    const res = await fetch("/api/gateway/toggle", { method: "POST" });
+    const data = await res.json();
+    renderGatewayState(data.security_enabled);
+  } catch (err) {
+    // leave the last-known state showing; next poll will resync
+  } finally {
+    gatewayToggle.disabled = false;
+  }
+});
+
 function tickClock() {
   clockEl.textContent = new Date().toLocaleTimeString();
 }
@@ -257,3 +290,5 @@ tickClock();
 setInterval(tickClock, 1000);
 poll();
 setInterval(poll, POLL_MS);
+pollGatewayState();
+setInterval(pollGatewayState, POLL_MS);

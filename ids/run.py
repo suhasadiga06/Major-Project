@@ -18,6 +18,7 @@ import threading
 
 from .bridge import FDIABridge
 from .config import CONFIG
+from .gateway import Gateway
 from .pipeline import Pipeline
 
 log = logging.getLogger("ids.run")
@@ -57,7 +58,8 @@ def build() -> tuple[Pipeline, FDIABridge]:
     # the bridge is a second, independent consumer of it (writing OUT to the
     # PLC), not a third sensor source.
     bridge = FDIABridge(CONFIG, arduino)
-    return pipeline, bridge
+    gateway = Gateway(CONFIG)
+    return pipeline, bridge, gateway
 
 
 def _start_dashboard(pipe: Pipeline) -> None:
@@ -84,9 +86,11 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
     )
-    pipe, bridge = build()
+    pipe, bridge, gateway = build()
     _start_dashboard(pipe)
     bridge.start()
+    if CONFIG.get("gateway", {}).get("enabled", True):
+        gateway.start_in_thread()
     try:
         pipe.run()
     except KeyboardInterrupt:
@@ -100,6 +104,7 @@ def main() -> None:
         # this way before this fix).
         pipe.stop()
         bridge.stop()
+        gateway.stop()
 
 
 if __name__ == "__main__":

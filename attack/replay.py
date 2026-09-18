@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-from lib import labelled_run, load_config
+from lib import labelled_run, load_config, target
 
 
 def parse_args() -> argparse.Namespace:
@@ -30,7 +30,8 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def replay(plc: dict, repeats: int, interval: float) -> None:
+def replay(cfg: dict, repeats: int, interval: float) -> None:
+    plc = cfg["plc"]
     # Hand-craft one legitimate-looking read-coils request with a FIXED
     # transaction ID, then send the IDENTICAL bytes multiple times over
     # fresh connections -- a real replay: the attacker doesn't need to know
@@ -40,8 +41,9 @@ def replay(plc: dict, repeats: int, interval: float) -> None:
     mbap = struct.pack(">HHHB", txn, 0, len(pdu) + 1, plc["unit_id"])
     frame = mbap + pdu
 
+    ip, port = target(cfg)
     for i in range(repeats):
-        s = socket.create_connection((plc["ip"], plc["port"]), timeout=3)
+        s = socket.create_connection((ip, port), timeout=3)
         s.sendall(frame)
         s.recv(256)
         s.close()
@@ -62,7 +64,7 @@ def main() -> int:
         return 0
 
     with labelled_run("replay", params=vars(args)):
-        replay(plc, args.repeats, args.interval)
+        replay(cfg, args.repeats, args.interval)
     return 0
 
 
