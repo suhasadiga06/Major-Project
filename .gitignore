@@ -12,7 +12,8 @@ data/**/*.pcap
 data/**/*.csv
 data/*.db
 data/*.db-journal
-data/gateway_state.json   # ids/gateway.py's runtime toggle -- defaults to OFF per-environment, not shared state
+# ids/gateway.py's runtime toggle -- defaults to OFF per-environment, not shared state
+data/gateway_state.json
 !data/**/.gitkeep
 
 # editor / OS
