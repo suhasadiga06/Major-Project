@@ -121,6 +121,15 @@ class SnifferCollector(Collector):
         # TCP segments already counted, so a retransmit or a doubled capture
         # (same seq) isn't mistaken for a replay (a real replay is a NEW segment).
         self._seen_segs: dict[tuple[str, int, int], float] = {}
+        # Cross-connection replays: an attacker resending one captured request
+        # over FRESH connections (attack/replay.py does exactly this) never
+        # repeats (src, sport, txn), so the per-connection key above misses it.
+        # Legit clients on one host also collide on (src, txn, payload) across
+        # their own long-lived connections, so a cross-connection match only
+        # counts when it is the FIRST request on a connection whose SYN we saw
+        # (legit pymodbus clients open with txn 1, which is excluded).
+        self._seen_xconn: dict[tuple[str, int, bytes], tuple[int, float]] = {}
+        self._conn_reqs: dict[tuple[str, int], int] = {}
         self._last_prune_ts = 0.0
 
     def _run(self) -> None:
@@ -159,12 +168,22 @@ class SnifferCollector(Collector):
             self._events.append((now, "pkt"))
             if (tcp.flags & _SYN) and not (tcp.flags & _ACK):
                 self._events.append((now, "syn"))
+                if ip.dst == self.plc_ip and tcp.dport == self.plc_port:
+                    self._conn_reqs[(ip.src, tcp.sport)] = 0
+                    if len(self._conn_reqs) > 5000:  # bound memory: drop oldest half
+                        for k in list(self._conn_reqs)[:2500]:
+                            del self._conn_reqs[k]
             self._conns[(ip.src, tcp.sport, ip.dst, tcp.dport)] = now
 
         if Raw in pkt and ip.dst == self.plc_ip and tcp.dport == self.plc_port:
             if self._is_retransmit(ip.src, tcp.sport, tcp.seq, now):
                 return
-            cat = self._classify_request(ip.src, bytes(pkt[Raw].load), tcp.sport)
+            with self._lock:
+                n = self._conn_reqs.get((ip.src, tcp.sport))
+                if n is not None:
+                    self._conn_reqs[(ip.src, tcp.sport)] = n + 1
+            fresh_first = n == 0
+            cat = self._classify_request(ip.src, bytes(pkt[Raw].load), tcp.sport, fresh_first)
             if cat:
                 with self._lock:
                     self._events.append((now, cat))
@@ -181,7 +200,7 @@ class SnifferCollector(Collector):
                     del self._seen_segs[k]
         return False
 
-    def _classify_request(self, src: str, payload: bytes, sport: int = 0) -> str | None:
+    def _classify_request(self, src: str, payload: bytes, sport: int = 0, fresh_first: bool = False) -> str | None:
         if len(payload) < 8:
             return "malformed"
         txn, proto_id, length, _unit = struct.unpack(">HHHB", payload[:7])
@@ -215,12 +234,12 @@ class SnifferCollector(Collector):
         if not valid:
             return "bad_addr"
 
-        if self._is_replay(src, sport, txn, payload):
+        if self._is_replay(src, sport, txn, payload, fresh_first):
             return "duplicate"
 
         return "write" if fc in _WRITE_FCS else "poll"
 
-    def _is_replay(self, src: str, sport: int, txn: int, payload: bytes) -> bool:
+    def _is_replay(self, src: str, sport: int, txn: int, payload: bytes, fresh_first: bool = False) -> bool:
         """True if this exact (src, txn_id, payload) was already seen within
         replay_window_s -- a captured request resent verbatim."""
         now = time.time()
@@ -235,10 +254,22 @@ class SnifferCollector(Collector):
                     del self._seen_pdus[k]
             self._last_prune_ts = now
 
-        if prev is None:
-            return False
-        prev_payload, prev_ts = prev
-        return (now - prev_ts) <= self.replay_window_s and prev_payload == payload
+        xkey = (src, txn, payload)
+        xprev = self._seen_xconn.get(xkey)
+        self._seen_xconn[xkey] = (sport, now)
+        if len(self._seen_xconn) > 5000:
+            cutoff = now - self.replay_window_s
+            for k in [k for k, (_, ts) in self._seen_xconn.items() if ts < cutoff]:
+                del self._seen_xconn[k]
+
+        if prev is not None:
+            prev_payload, prev_ts = prev
+            if (now - prev_ts) <= self.replay_window_s and prev_payload == payload:
+                return True
+        if fresh_first and txn != 1 and xprev is not None:
+            prev_sport, prev_ts = xprev
+            return prev_sport != sport and (now - prev_ts) <= self.replay_window_s
+        return False
 
     # ---- aggregation: runs on this collector's own _run() thread ---------
     def _publish_window(self) -> None:

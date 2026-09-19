@@ -101,20 +101,33 @@ class ReplayGuard:
     def __init__(self, window_s: float):
         self.window_s = window_s
         self._seen: dict[tuple, float] = {}
+        self._seen_x: dict[tuple, tuple[int, float]] = {}
         self._lock = threading.Lock()
 
-    def is_replay(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0) -> bool:
-        # src_port: txn IDs are per-TCP-connection; two legit clients on one host
-        # (poller, HMI) would otherwise collide on identical (txn, PDU).
+    def is_replay(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0,
+                  first_on_conn: bool = False) -> bool:
+        # Txn IDs are per-TCP-connection, and two legit clients on one host
+        # (poller, HMI) collide on identical (txn, PDU) across their own
+        # long-lived connections. So a repeat counts as a replay when it is on
+        # the SAME connection, or when it is the FIRST request on a fresh
+        # connection (attack/replay.py resends over new connections; legit
+        # pymodbus clients open with txn 1, excluded).
         key = (src_ip, src_port, txn_id, pdu)
+        xkey = (src_ip, txn_id, pdu)
         now = time.time()
         with self._lock:
             cutoff = now - self.window_s
             for stale_key in [k for k, ts in self._seen.items() if ts < cutoff]:
                 del self._seen[stale_key]
+            for stale_key in [k for k, (_, ts) in self._seen_x.items() if ts < cutoff]:
+                del self._seen_x[stale_key]
             seen_before = key in self._seen
+            xprev = self._seen_x.get(xkey)
             self._seen[key] = now
-        return seen_before
+            self._seen_x[xkey] = (src_port, now)
+        if seen_before:
+            return True
+        return first_on_conn and txn_id != 1 and xprev is not None and xprev[0] != src_port
 
 
 def _recv_exact(sock: socket.socket, n: int) -> bytes | None:
@@ -151,14 +164,15 @@ class Gateway:
         self._running = False
         self._srv: socket.socket | None = None
 
-    def _evaluate(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0) -> str | None:
+    def _evaluate(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0,
+                  first_on_conn: bool = False) -> str | None:
         """None if allowed; otherwise a short reason logged and reported."""
         function_code = pdu[0]
         if self.state.lockdown and function_code in _WRITE_FUNCTION_CODES:
             return "lockdown_rejected"
         if not self.state.enabled:
             return None
-        if self.replay_guard.is_replay(src_ip, txn_id, pdu, src_port):
+        if self.replay_guard.is_replay(src_ip, txn_id, pdu, src_port, first_on_conn):
             return "replay_rejected"
         if function_code in _WRITE_FUNCTION_CODES and src_ip not in self.allowlist:
             return "unauthorized_write_rejected"
@@ -167,6 +181,7 @@ class Gateway:
     def _handle_client(self, client_sock: socket.socket, addr: tuple) -> None:
         src_ip = addr[0]
         upstream: socket.socket | None = None
+        first_on_conn = True
         try:
             upstream = socket.create_connection((self.upstream_ip, self.upstream_port), timeout=5)
             while True:
@@ -178,7 +193,8 @@ class Gateway:
                 if pdu is None:
                     break
 
-                reason = self._evaluate(src_ip, txn_id, pdu, addr[1])
+                reason = self._evaluate(src_ip, txn_id, pdu, addr[1], first_on_conn)
+                first_on_conn = False
                 if reason:
                     log.warning("BLOCKED %s: src=%s fc=%d txn=%d", reason, src_ip, pdu[0], txn_id)
                     client_sock.sendall(_exception_response(txn_id, unit_id, pdu[0]))
