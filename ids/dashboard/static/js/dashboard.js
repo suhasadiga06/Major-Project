@@ -1,4 +1,8 @@
 const POLL_MS = 1000;
+// Stage verdicts are per-tick (10 Hz) but the page samples once per POLL_MS, and a
+// real attack is only 1-3 alerting ticks (~0.1-0.3 s) -- without a hold, the cards
+// and hero ring read "OK" during most attacks even though the incident was logged.
+const ALERT_HOLD_S = 10;
 const STALE_S = 5; // a card past this age reads dim, not necessarily wrong
 const HISTORY_LEN = 40;
 
@@ -156,9 +160,30 @@ function renderExtraStats(frame) {
   statPower.textContent = power === null || power === undefined || !Number.isFinite(power) ? "—" : `${power.toFixed(1)} W`;
 }
 
-function renderStages(verdicts) {
+function heldAlerts(incidents, nowTs) {
+  // newest recent incident per stage, judged against the server's own clock (frame.ts)
+  const held = {};
+  if (!Number.isFinite(nowTs)) return held;
+  for (const inc of incidents || []) {   // API returns newest first
+    if (nowTs - inc.ts > ALERT_HOLD_S) continue;
+    (inc.stages || []).forEach((stage, i) => {
+      if (!held[stage]) {
+        held[stage] = { stage, state: "alert", held: true,
+          alert_type: (inc.alert_types || [])[i] || (inc.alert_types || [])[0] || "alert",
+          confidence: inc.confidence };
+      }
+    });
+  }
+  return held;
+}
+
+function renderStages(verdicts, incidents, nowTs) {
   stageGrid.innerHTML = "";
   const byStage = Object.fromEntries((verdicts || []).map((v) => [v.stage, v]));
+  const held = heldAlerts(incidents, nowTs);
+  for (const stage of Object.keys(held)) {
+    if (!byStage[stage] || byStage[stage].state !== "alert") byStage[stage] = held[stage];
+  }
   let alerting = 0;
 
   for (const stage of STAGE_ORDER) {
@@ -178,7 +203,7 @@ function renderStages(verdicts) {
     let detail = "";
     let barPct = 0;
     if (v && v.state === "alert") {
-      detail = `${v.alert_type} &middot; confidence ${(v.confidence * 100).toFixed(0)}%`;
+      detail = `${v.alert_type} &middot; confidence ${(v.confidence * 100).toFixed(0)}%${v.held ? " &middot; latched" : ""}`;
       barPct = Math.max(4, v.confidence * 100);
     } else if (v && v.state === "skip") {
       detail = v.evidence && v.evidence.why ? v.evidence.why : "No data yet";
@@ -332,7 +357,7 @@ async function poll() {
     pushHistory(data.frame);
     renderCharts(data.frame);
     renderExtraStats(data.frame);
-    const alerting = renderStages(data.verdicts);
+    const alerting = renderStages(data.verdicts, data.incidents, data.frame && data.frame.ts);
     renderHero(alerting, data.running);
     renderCollectors(data.collectors);
     renderIncidents(data.incidents);
