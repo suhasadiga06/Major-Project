@@ -25,7 +25,7 @@ import math
 import pathlib
 from typing import Any
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 from ..config import CONFIG
 from ..pipeline import Pipeline
@@ -69,6 +69,11 @@ def create_app(pipeline: Pipeline) -> Flask:
         return jsonify({
             "security_enabled": bool(state.get("security_enabled", False)),
             "lockdown": bool(state.get("lockdown", False)),
+            # WHICH gateway this dashboard controls -- attack scripts print the
+            # address they dial ("routing through the gateway at ..."), so the
+            # two can be matched by eye. Toggling a dashboard on a different
+            # laptop silently does nothing to this laptop's gateway.
+            "gateway_address": f'{CONFIG["network"]["ids_host"]}:{CONFIG.get("gateway", {}).get("listen_port", 5502)}',
         })
 
     @app.get("/api/gateway/state")
@@ -77,8 +82,16 @@ def create_app(pipeline: Pipeline) -> Flask:
 
     @app.post("/api/gateway/toggle")
     def api_gateway_toggle():
+        # Body {"enabled": true|false} SETS the state (what the click meant, as
+        # seen on screen). Without a body it still flips, for old clients. A
+        # blind flip inverts whatever the file holds, so a stale page, a second
+        # tab, or another person's click could turn the gateway the WRONG way.
         state = _read_gateway_state()
-        state["security_enabled"] = not state.get("security_enabled", False)
+        body = request.get_json(silent=True) or {}
+        if "enabled" in body:
+            state["security_enabled"] = bool(body["enabled"])
+        else:
+            state["security_enabled"] = not state.get("security_enabled", False)
         return _gateway_response(_write_gateway_state(state))
 
     @app.post("/api/gateway/clear_lockdown")

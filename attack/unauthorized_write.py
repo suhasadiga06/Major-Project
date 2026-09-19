@@ -21,7 +21,7 @@ import argparse
 import sys
 import time
 
-from lib import labelled_run, plc_client
+from lib import describe_failure, labelled_run, plc_client
 
 
 def parse_args() -> argparse.Namespace:
@@ -60,7 +60,7 @@ def main() -> int:
 
                 result = client.write_coil(plc["coil_ssr"], target, device_id=plc["unit_id"])
                 ok = not result.isError()
-                print(f"[{i + 1}/{args.count}] write coil0={target} -> {'ok' if ok else 'FAILED'}")
+                print(f"[{i + 1}/{args.count}] write coil0={target} -> {'ok' if ok else describe_failure(result)}")
 
                 if i < args.count - 1:
                     time.sleep(args.interval)

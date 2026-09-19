@@ -291,10 +291,15 @@ function renderIncidents(incidents) {
     .join("");
 }
 
-function renderGatewayState(enabled) {
+function renderGatewayState(enabled, address) {
   gatewayToggle.dataset.state = enabled ? "on" : "off";
   gatewayToggle.setAttribute("aria-pressed", String(enabled));
   gatewayToggleState.textContent = enabled ? "ON" : "OFF";
+  if (address) {
+    const el = document.getElementById("gateway-toggle-addr");
+    if (el) el.textContent = ` · ${address}`;
+    gatewayToggle.title = `Controls the gateway at ${address} -- the address attack scripts print as "routing through the gateway at ..."`;
+  }
 }
 
 function renderLockdown(lockdown) {
@@ -306,7 +311,7 @@ async function pollGatewayState() {
     const res = await fetch("/api/gateway/state", { cache: "no-store" });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
-    renderGatewayState(data.security_enabled);
+    renderGatewayState(data.security_enabled, data.gateway_address);
     renderLockdown(data.lockdown);
   } catch (err) {
     gatewayToggle.dataset.state = "unknown";
@@ -317,9 +322,16 @@ async function pollGatewayState() {
 gatewayToggle.addEventListener("click", async () => {
   gatewayToggle.disabled = true;
   try {
-    const res = await fetch("/api/gateway/toggle", { method: "POST" });
+    // Send the state this click MEANS (the opposite of what is on screen), not
+    // "flip whatever the server has" -- see server.py.
+    const wantEnabled = gatewayToggle.getAttribute("aria-pressed") !== "true";
+    const res = await fetch("/api/gateway/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: wantEnabled }),
+    });
     const data = await res.json();
-    renderGatewayState(data.security_enabled);
+    renderGatewayState(data.security_enabled, data.gateway_address);
     renderLockdown(data.lockdown);
   } catch (err) {
     // leave the last-known state showing; next poll will resync

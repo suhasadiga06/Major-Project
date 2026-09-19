@@ -28,7 +28,7 @@ import argparse
 import sys
 import time
 
-from lib import labelled_run, load_config, plc_client
+from lib import is_gateway_block, labelled_run, load_config, plc_client
 
 _WRITE_FLOOD_MAX_HZ = 5.0  # hard cap -- see module docstring
 
@@ -45,20 +45,24 @@ def write_flood(cfg: dict, duration: float) -> None:
     plc = cfg["plc"]
     client, _ = plc_client(cfg)
     period = 1.0 / _WRITE_FLOOD_MAX_HZ
-    sent = 0
+    sent = blocked = 0
     state = False
     t0 = time.monotonic()
     try:
         while time.monotonic() - t0 < duration:
             state = not state
-            client.write_coil(plc["coil_ssr"], state, device_id=plc["unit_id"])
+            result = client.write_coil(plc["coil_ssr"], state, device_id=plc["unit_id"])
             sent += 1
+            if is_gateway_block(result):
+                blocked += 1
             time.sleep(period)
     finally:
         client.write_coil(plc["coil_ssr"], False, device_id=plc["unit_id"])  # leave it off
         client.close()
     elapsed = time.monotonic() - t0
-    print(f"write-flood: {sent} writes in {elapsed:.1f}s (capped at {_WRITE_FLOOD_MAX_HZ}/s), coil left OFF")
+    landed = sent - blocked
+    print(f"write-flood: {sent} writes in {elapsed:.1f}s (capped at {_WRITE_FLOOD_MAX_HZ}/s), "
+          f"{landed} reached the PLC, {blocked} BLOCKED BY SECURITY GATEWAY, coil left OFF")
 
 
 def main() -> int:

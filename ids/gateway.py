@@ -140,8 +140,13 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes | None:
     return buf
 
 
-def _exception_response(txn_id: int, unit_id: int, function_code: int, exc_code: int = 0x01) -> bytes:
-    """A well-formed Modbus exception (default 0x01 Illegal Function) so a
+GATEWAY_REJECT_CODE = 0x0A  # Modbus "Gateway Path Unavailable" -- attack/lib.py recognises it as "blocked by the security gateway"
+
+
+def _exception_response(txn_id: int, unit_id: int, function_code: int, exc_code: int = GATEWAY_REJECT_CODE) -> bytes:
+    """A well-formed Modbus exception (default 0x0A, distinct from anything the
+    PLC itself returns, so a client can tell "gateway policy said no" from "the
+    PLC errored"; was 0x01 Illegal Function, indistinguishable from a PLC error) so a
     blocked client's own Modbus library returns a clean error instead of
     hanging until its read timeout -- easier to verify live than a silent
     connection drop, without weakening the block itself."""

@@ -18,7 +18,7 @@ import argparse
 import sys
 import time
 
-from lib import labelled_run, load_config, plc_client
+from lib import is_gateway_block, labelled_run, load_config, plc_client
 
 _REGISTERS = {
     "voltage": ("hr_voltage", 10),
@@ -53,16 +53,20 @@ def creep(cfg: dict, register: str, target: float, duration: float) -> None:
 
         steps = max(1, int(duration * _STEP_HZ))
         period = duration / steps
-        writes = 0
+        writes = blocked = 0
         for i in range(1, steps + 1):
             value = start + (target - start) * (i / steps)
             reg_value = max(-32768, min(32767, round(value * scale)))
-            client.write_register(addr, reg_value, device_id=plc["unit_id"])
+            result = client.write_register(addr, reg_value, device_id=plc["unit_id"])
             writes += 1
+            if is_gateway_block(result):
+                blocked += 1
             time.sleep(period)
     finally:
         client.close()
-    print(f"stealthy-creep: {register} {start:.2f} -> {target:.2f} over {duration:.1f}s ({writes} steps)")
+    landed = writes - blocked
+    print(f"stealthy-creep: {register} {start:.2f} -> {target:.2f} over {duration:.1f}s ({writes} steps, "
+          f"{landed} reached the PLC, {blocked} BLOCKED BY SECURITY GATEWAY)")
 
 
 def main() -> int:

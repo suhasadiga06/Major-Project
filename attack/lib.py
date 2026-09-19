@@ -55,6 +55,23 @@ def target(cfg: dict | None = None) -> tuple[str, int]:
     return cfg["plc"]["ip"], cfg["plc"]["port"]
 
 
+# ids/gateway.py answers a policy rejection with this Modbus exception code, so
+# an attack script can tell "the security gateway blocked me" apart from a PLC
+# error, a timeout or a dropped connection (all of which used to print the same
+# bare "FAILED").
+GATEWAY_REJECT_CODE = 0x0A
+
+
+def is_gateway_block(result) -> bool:
+    return getattr(result, "exception_code", None) == GATEWAY_REJECT_CODE
+
+
+def describe_failure(result) -> str:
+    if is_gateway_block(result):
+        return "BLOCKED BY SECURITY GATEWAY"
+    return f"FAILED ({result})"
+
+
 def plc_client(cfg: dict | None = None) -> tuple[ModbusTcpClient, dict]:
     """A connected ModbusTcpClient + the `plc:` config block it was built from."""
     cfg = cfg or load_config()

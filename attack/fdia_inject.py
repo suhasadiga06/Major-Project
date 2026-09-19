@@ -20,7 +20,7 @@ import argparse
 import sys
 import time
 
-from lib import labelled_run, load_config, plc_client
+from lib import describe_failure, is_gateway_block, labelled_run, load_config, plc_client
 
 # (config key, fixed-point scale) -- must match plc-config/scada_target.st's comments
 _REGISTERS = {
@@ -54,17 +54,24 @@ def inject(cfg: dict, register: str, value: float, hold: float) -> None:
     try:
         t0 = time.monotonic()
         writes = 0
+        blocked = other_errors = 0
         while True:
             result = client.write_register(addr, reg_value, device_id=plc["unit_id"])
             writes += 1
             if result.isError():
-                print(f"fdia-inject: write error at register {addr}")
+                if is_gateway_block(result):
+                    blocked += 1
+                else:
+                    other_errors += 1
+                    print(f"fdia-inject: {describe_failure(result)} at register {addr}")
             if hold <= 0 or time.monotonic() - t0 >= hold:
                 break
             time.sleep(0.1)  # faster than bridge's 2Hz cycle, so the fake value keeps winning
     finally:
         client.close()
-    print(f"fdia-inject: wrote {register}={value} (register {addr} = {reg_value}) x{writes}")
+    landed = writes - blocked - other_errors
+    print(f"fdia-inject: {register}={value} (register {addr} = {reg_value}): {writes} attempts, "
+          f"{landed} reached the PLC, {blocked} BLOCKED BY SECURITY GATEWAY, {other_errors} other errors")
 
 
 def main() -> int:
