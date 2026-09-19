@@ -90,7 +90,12 @@ class PhysicsValidation(Detector):
 
             # --- 6b: transient signature, evaluated once past the settling window ---
             if past_rpm_grace:
-                if not self._transient_seen and tse != float("inf"):
+                # rpm_rate is None whenever the Arduino hub is disconnected or still
+                # warming up. "No movement observed" is only a finding if we could
+                # actually have observed movement -- with no sensor data it's
+                # unknowable, and alerting every tick (15k+ false incidents once,
+                # on a laptop with no Arduino attached) is noise, not detection.
+                if frame.rpm_rate is not None and not self._transient_seen and tse != float("inf"):
                     severities["no_transient_after_command"] = 1.0
                 if real_movement_now:
                     severities["unexpected_transient"] = min(1.0, abs(frame.rpm_rate) / transient_floor / 3)

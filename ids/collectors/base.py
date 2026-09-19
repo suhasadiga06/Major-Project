@@ -83,10 +83,19 @@ class Collector(abc.ABC):
         import logging
 
         log = logging.getLogger(f"collector.{self.name}")
+        last_err: str | None = None
         while not self._stop.is_set():
             try:
                 self._run()
                 return
-            except Exception:  # noqa: BLE001 -- a collector must not kill the pipeline
-                log.exception("%s crashed; retrying in 2s", self.name)
+            except Exception as e:  # noqa: BLE001 -- a collector must not kill the pipeline
+                # Full traceback once per distinct error; a persistent one (e.g.
+                # the Arduino's COM port missing) would otherwise dump a stack
+                # every 2s forever and bury every other log line.
+                err = f"{type(e).__name__}: {e}"
+                if err != last_err:
+                    log.exception("%s crashed; retrying every 2s", self.name)
+                    last_err = err
+                else:
+                    log.warning("%s still failing (%s); retrying", self.name, err)
                 time.sleep(2.0)
