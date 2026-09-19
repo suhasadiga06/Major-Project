@@ -92,6 +92,8 @@ def create_app(pipeline: Pipeline) -> Flask:
             state["security_enabled"] = bool(body["enabled"])
         else:
             state["security_enabled"] = not state.get("security_enabled", False)
+        if not state["security_enabled"]:
+            state["lockdown"] = False   # OFF = passthrough; a stale lockdown banner would be a lie
         return _gateway_response(_write_gateway_state(state))
 
     @app.post("/api/gateway/clear_lockdown")

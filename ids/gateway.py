@@ -8,8 +8,9 @@ Toggle: `gateway.state_path` (data/gateway_state.json, {"security_enabled":
 bool}) is read fresh on every single request and flipped by the dashboard's
 Security Gateway switch (ids/dashboard/server.py) -- no restart needed.
 With it OFF, the gateway is a pure passthrough proxy: every attack in
-attack/ succeeds exactly as documented all session. With it ON, the same
-attacks are rejected at the gateway, never reaching the PLC at all.
+attack/ succeeds exactly as documented all session. With it ON, any source
+IP not in `network.allowlist` (i.e. the Kali laptop) is rejected at the
+gateway, never reaching the PLC at all -- reads and writes alike.
 
 Design maps 1:1 onto the attacks already built and live-tested against
 this PLC (see attack/README.md, CLAUDE.md):
@@ -173,14 +174,24 @@ class Gateway:
                   first_on_conn: bool = False) -> str | None:
         """None if allowed; otherwise a short reason logged and reported."""
         function_code = pdu[0]
-        if self.state.lockdown and function_code in _WRITE_FUNCTION_CODES:
-            return "lockdown_rejected"
-        if not self.state.enabled:
+        state = self.state._read()   # one file read per request, so the three checks below agree
+        # OFF = pure passthrough. Nothing below applies -- not the source check,
+        # not replay, and NOT lockdown. (Lockdown used to be checked first, so a
+        # latched lockdown kept blocking writes with the switch OFF: "OFF" did
+        # not mean off, and no toggle could unblock anything.)
+        if not state.get("security_enabled", False):
             return None
+        # ON, rule 1: a source that is not in network.allowlist is blocked
+        # outright -- reads and writes alike. Simple IP-level rule.
+        if src_ip not in self.allowlist:
+            return ("unauthorized_write_rejected" if function_code in _WRITE_FUNCTION_CODES
+                    else "unauthorized_source_rejected")
+        # ON, rule 2: physics lockdown -- even allowlisted clients cannot write.
+        if state.get("lockdown", False) and function_code in _WRITE_FUNCTION_CODES:
+            return "lockdown_rejected"
+        # ON, rule 3: replay of an exact captured request.
         if self.replay_guard.is_replay(src_ip, txn_id, pdu, src_port, first_on_conn):
             return "replay_rejected"
-        if function_code in _WRITE_FUNCTION_CODES and src_ip not in self.allowlist:
-            return "unauthorized_write_rejected"
         return None
 
     def _handle_client(self, client_sock: socket.socket, addr: tuple) -> None:

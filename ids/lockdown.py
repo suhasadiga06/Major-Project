@@ -72,6 +72,8 @@ class LockdownController:
             return
 
         state = self._read()
+        if not state.get("security_enabled", False):
+            return  # gateway OFF = passthrough; don't latch a lockdown nobody asked for
         if state.get("lockdown"):
             return  # already engaged; avoid hammering the file every tick
 
