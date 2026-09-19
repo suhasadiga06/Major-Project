@@ -18,6 +18,10 @@
           <span class="gateway-toggle__track"><span class="gateway-toggle__thumb"></span></span>
           <span class="gateway-toggle__label">Security Gateway: <strong id="gateway-toggle-state">&hellip;</strong></span>
         </button>
+        <div class="lockdown-banner" id="lockdown-banner" hidden>
+          <span class="lockdown-banner__label">&#9888; PHYSICS LOCKDOWN ACTIVE &mdash; writes blocked</span>
+          <button class="lockdown-banner__clear" id="lockdown-clear">Clear lockdown</button>
+        </div>
         <div class="badge" id="conn-badge" data-state="unknown">
           <span class="badge__dot"></span>
           <span class="badge__label">connecting&hellip;</span>
@@ -26,13 +30,11 @@
       </div>
     </header>
 
-    <section class="kpis" id="kpi-grid" aria-label="Physical and commanded state"></section>
-
-    <div class="hero-grid">
-      <section class="panel hero">
+    <main class="board">
+      <section class="panel col-status">
         <h2>System status</h2>
         <div class="hero__ring-wrap">
-          <svg class="hero__ring" viewBox="0 0 120 120" width="150" height="150" aria-hidden="true">
+          <svg class="hero__ring" viewBox="0 0 120 120" width="118" height="118" aria-hidden="true">
             <circle class="hero__ring-track" cx="60" cy="60" r="52"></circle>
             <circle class="hero__ring-value" id="hero-ring-value" cx="60" cy="60" r="52"></circle>
           </svg>
@@ -50,16 +52,24 @@
           <div><dt>Frames processed</dt><dd id="stat-frames">&mdash;</dd></div>
           <div><dt>Sample rate</dt><dd id="stat-rate">&mdash;</dd></div>
           <div><dt>Uptime</dt><dd id="stat-uptime">&mdash;</dd></div>
+          <div><dt>SSR commanded</dt><dd id="stat-coil0">&mdash;</dd></div>
+          <div><dt>Heartbeat</dt><dd id="stat-heartbeat">&mdash;</dd></div>
+          <div><dt>PLC power (reported)</dt><dd id="stat-power">&mdash;</dd></div>
         </dl>
       </section>
 
-      <section class="panel">
+      <section class="panel col-charts">
+        <h2>Sensor telemetry &mdash; direct sensor vs PLC-reported</h2>
+        <div class="chart-grid" id="chart-grid"></div>
+      </section>
+
+      <section class="panel col-stages">
         <h2>Detection stages</h2>
         <div class="stage-list" id="stage-grid"></div>
       </section>
-    </div>
+    </main>
 
-    <section class="panel">
+    <section class="panel log-panel">
       <h2>Recent incidents</h2>
       <div class="incidents">
         <table>
@@ -78,8 +88,6 @@
         </table>
       </div>
     </section>
-
-    <footer class="footer">Independent of the PLC control HMI &mdash; read-only, never writes to the PLC.</footer>
   </div>
 
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>

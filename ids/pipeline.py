@@ -11,6 +11,7 @@ the dashboard runs in its own thread, so every write here happens under
 from __future__ import annotations
 
 import logging
+import pathlib
 import threading
 import time
 from collections import deque
@@ -19,6 +20,7 @@ from .collectors.base import Collector
 from .detectors.base import Detector, Verdict
 from .frame import FeatureFrame
 from .fusion import Fusion
+from .lockdown import LockdownController
 from .store import FrameStore
 
 log = logging.getLogger("pipeline")
@@ -34,6 +36,7 @@ class Pipeline:
         self.detectors = detectors or []
         self.store = FrameStore(cfg)
         self.fusion = Fusion(self.store, shadow_stages=shadow_stages)
+        self.lockdown = LockdownController(pathlib.Path(cfg["gateway"]["state_path"]))
         self.period = 1.0 / float(cfg["frame"]["rate_hz"])
         self._running = False
 
@@ -97,6 +100,7 @@ class Pipeline:
                     log.warning("INCIDENT %s %s conf=%.2f%s",
                                 incident.stages, incident.alert_types, incident.confidence,
                                 " [multi-stage]" if incident.multi_stage else "")
+                self.lockdown.consider(incident)
                 self.store.append(frame)
                 self._update_state(frame, verdicts, incident)
 

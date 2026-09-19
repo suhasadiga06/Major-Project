@@ -5,27 +5,41 @@ const HISTORY_LEN = 40;
 const STAGE_ORDER = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];
 const SHADOW_STAGES = []; // Stage 7 taken live 2026-09-18 -- see ids/run.py
 
-const KPIS = [
-  { key: "voltage_v", ageKey: "pzem_age", label: "Voltage (sensor)", unit: "V", digits: 1, spark: true },
-  { key: "plc_voltage_v", ageKey: "plc_mirror_age", label: "Voltage (PLC-reported)", unit: "V", digits: 1, spark: true },
-  { key: "current_a", ageKey: "pzem_age", label: "Current (sensor)", unit: "A", digits: 2, spark: true },
-  { key: "plc_current_a", ageKey: "plc_mirror_age", label: "Current (PLC-reported)", unit: "A", digits: 2, spark: true },
-  { key: "temp_c", ageKey: "temp_age", label: "Temperature (sensor)", unit: "°C", digits: 1, spark: true },
-  { key: "plc_temp_c", ageKey: "plc_mirror_age", label: "Temperature (PLC-reported)", unit: "°C", digits: 1, spark: true },
-  { key: "rpm", ageKey: "rpm_age", label: "RPM (sensor)", unit: "", digits: 0, spark: true },
-  { key: "plc_rpm", ageKey: "plc_mirror_age", label: "RPM (PLC-reported)", unit: "", digits: 0, spark: true },
-  { key: "plc_power_w", ageKey: "plc_mirror_age", label: "Power (PLC-reported)", unit: "W", digits: 1, spark: true },
-  { key: "heartbeat_rate", ageKey: null, label: "Heartbeat", unit: "/s", digits: 1, spark: false },
-  { key: "coil0_cmd", ageKey: "coil0_cmd_age", label: "SSR commanded", unit: "", digits: null, spark: false },
+// Human-readable stage names for the dashboard -- deliberately no "s1"/"s2"
+// codes shown anywhere in the UI, only what each stage actually does.
+const STAGE_LABELS = {
+  s1: "Network policy",
+  s2: "Threshold",
+  s3: "Rate of change",
+  s4: "Availability",
+  s5: "Sequence & replay",
+  s6: "Physics validation",
+  s7: "ML classifier",
+};
+
+// Each pair overlays the direct (ground-truth) sensor reading against the
+// PLC-mirrored one (ids/bridge.py) -- a divergence between the two lines IS
+// an FDIA attack, visually, without reading a single number.
+const CHART_PAIRS = [
+  { key: "voltage", label: "Voltage", sensor: "voltage_v", plc: "plc_voltage_v", ageKey: "pzem_age", unit: "V", digits: 1 },
+  { key: "current", label: "Current", sensor: "current_a", plc: "plc_current_a", ageKey: "pzem_age", unit: "A", digits: 2 },
+  { key: "temp", label: "Temperature", sensor: "temp_c", plc: "plc_temp_c", ageKey: "temp_age", unit: "°C", digits: 1 },
+  { key: "rpm", label: "RPM", sensor: "rpm", plc: "plc_rpm", ageKey: "rpm_age", unit: "", digits: 0 },
 ];
 
-const history = Object.fromEntries(KPIS.filter((k) => k.spark).map((k) => [k.key, []]));
+const history = {};
+for (const c of CHART_PAIRS) {
+  history[c.sensor] = [];
+  history[c.plc] = [];
+}
 
 const gatewayToggle = document.getElementById("gateway-toggle");
 const gatewayToggleState = document.getElementById("gateway-toggle-state");
+const lockdownBanner = document.getElementById("lockdown-banner");
+const lockdownClear = document.getElementById("lockdown-clear");
 const connBadge = document.getElementById("conn-badge");
 const clockEl = document.getElementById("clock");
-const kpiGrid = document.getElementById("kpi-grid");
+const chartGrid = document.getElementById("chart-grid");
 const stageGrid = document.getElementById("stage-grid");
 const heroRingValue = document.getElementById("hero-ring-value");
 const heroTitle = document.getElementById("hero-title");
@@ -35,6 +49,9 @@ const incidentBody = document.getElementById("incident-body");
 const statFrames = document.getElementById("stat-frames");
 const statRate = document.getElementById("stat-rate");
 const statUptime = document.getElementById("stat-uptime");
+const statCoil0 = document.getElementById("stat-coil0");
+const statHeartbeat = document.getElementById("stat-heartbeat");
+const statPower = document.getElementById("stat-power");
 
 function fmtAge(age) {
   if (age === null || age === undefined) return "";
@@ -43,44 +60,55 @@ function fmtAge(age) {
   return `${(age / 60).toFixed(1)}m ago`;
 }
 
-function fmtValue(kpi, value) {
-  if (value === null || value === undefined) return "—";
-  if (kpi.digits === null) return value ? "ON" : "OFF";
-  return `${value.toFixed(kpi.digits)}${kpi.unit ? " " + kpi.unit : ""}`;
+function fmtNum(value, digits, unit) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(digits)}${unit ? " " + unit : ""}`;
 }
 
-function sparkline(points) {
-  const w = 64;
-  const h = 24;
-  const clean = points.filter((p) => p !== null && p !== undefined && Number.isFinite(p));
-  if (clean.length < 2) return "";
-  const min = Math.min(...clean);
-  const max = Math.max(...clean);
-  const span = max - min || 1;
-  const step = w / (points.length - 1);
-  let x = 0;
-  const coords = points.map((p) => {
-    const px = x;
-    x += step;
-    if (p === null || p === undefined || !Number.isFinite(p)) return null;
-    const py = h - 2 - ((p - min) / span) * (h - 4);
-    return [px, py];
-  });
-  const segments = [];
-  let seg = [];
-  for (const c of coords) {
-    if (c === null) {
-      if (seg.length > 1) segments.push(seg);
-      seg = [];
-    } else {
-      seg.push(c);
-    }
+function dualLineSvg(sensorPoints, plcPoints) {
+  const w = 220;
+  const h = 90;
+  const all = [...sensorPoints, ...plcPoints].filter((p) => p !== null && p !== undefined && Number.isFinite(p));
+  if (all.length < 2) {
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"></svg>`;
   }
-  if (seg.length > 1) segments.push(seg);
-  const paths = segments
-    .map((s) => `<polyline points="${s.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")}" />`)
-    .join("");
-  return `<svg class="kpi__spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const span = max - min || 1;
+  const pad = 4;
+
+  function toPath(points, cls) {
+    const step = (w - pad * 2) / (points.length - 1);
+    let x = pad;
+    const coords = points.map((p) => {
+      const px = x;
+      x += step;
+      if (p === null || p === undefined || !Number.isFinite(p)) return null;
+      const py = h - pad - ((p - min) / span) * (h - pad * 2);
+      return [px, py];
+    });
+    const segments = [];
+    let seg = [];
+    for (const c of coords) {
+      if (c === null) {
+        if (seg.length > 1) segments.push(seg);
+        seg = [];
+      } else {
+        seg.push(c);
+      }
+    }
+    if (seg.length > 1) segments.push(seg);
+    return segments
+      .map((s) => `<polyline class="${cls}" points="${s.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")}" />`)
+      .join("");
+  }
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke="var(--plc-line)" stroke-dasharray="4 3">${toPath(plcPoints, "plc")}</g>
+      <g stroke="var(--accent)">${toPath(sensorPoints, "sensor")}</g>
+    </svg>
+  `;
 }
 
 function pushHistory(frame) {
@@ -91,26 +119,41 @@ function pushHistory(frame) {
   }
 }
 
-function renderKpis(frame) {
-  kpiGrid.innerHTML = "";
-  for (const kpi of KPIS) {
-    const value = frame ? frame[kpi.key] : null;
-    const age = frame && kpi.ageKey ? frame[kpi.ageKey] : null;
+function renderCharts(frame) {
+  chartGrid.innerHTML = "";
+  for (const c of CHART_PAIRS) {
+    const sensorVal = frame ? frame[c.sensor] : null;
+    const plcVal = frame ? frame[c.plc] : null;
+    const age = frame && c.ageKey ? frame[c.ageKey] : null;
     const stale = age !== null && age !== undefined && age > STALE_S;
 
     const card = document.createElement("div");
-    card.className = "kpi";
-    const sparkHtml = kpi.spark ? sparkline(history[kpi.key]) : "";
+    card.className = "chart-card";
     card.innerHTML = `
-      <div class="kpi__label">${kpi.label}</div>
-      <div class="kpi__row">
-        <div class="kpi__value${stale || value === null ? " stale" : ""}">${fmtValue(kpi, value)}</div>
-        ${sparkHtml}
+      <div class="chart-card__head">
+        <span class="chart-card__label">${c.label}</span>
+        <span class="chart-card__values">
+          <span class="v-sensor${stale ? " stale" : ""}">${fmtNum(sensorVal, c.digits, c.unit)}</span>
+          <span class="v-plc${stale ? " stale" : ""}">${fmtNum(plcVal, c.digits, c.unit)}</span>
+        </span>
       </div>
-      <div class="kpi__age">${age !== null && age !== undefined ? fmtAge(age) : ""}</div>
+      <div class="chart-card__svg-wrap">${dualLineSvg(history[c.sensor], history[c.plc])}</div>
+      <div class="chart-legend">
+        <span><span class="dot sensor"></span>sensor (ground truth)</span>
+        <span><span class="dot plc"></span>PLC-reported</span>
+      </div>
     `;
-    kpiGrid.appendChild(card);
+    chartGrid.appendChild(card);
   }
+}
+
+function renderExtraStats(frame) {
+  const coil0 = frame ? frame.coil0_cmd : null;
+  statCoil0.textContent = coil0 === null || coil0 === undefined ? "—" : coil0 ? "ON" : "OFF";
+  const hbRate = frame ? frame.heartbeat_rate : null;
+  statHeartbeat.textContent = hbRate === null || hbRate === undefined || !Number.isFinite(hbRate) ? "—" : `${hbRate.toFixed(1)}/s`;
+  const power = frame ? frame.plc_power_w : null;
+  statPower.textContent = power === null || power === undefined || !Number.isFinite(power) ? "—" : `${power.toFixed(1)} W`;
 }
 
 function renderStages(verdicts) {
@@ -147,10 +190,7 @@ function renderStages(verdicts) {
 
     card.innerHTML = `
       <div class="stage-card__head">
-        <div>
-          <div class="stage-card__id">${stage.toUpperCase()}</div>
-          <div class="stage-card__name">${v ? v.name : stage}</div>
-        </div>
+        <div class="stage-card__name">${STAGE_LABELS[stage] || stage}</div>
         <div class="stage-card__state">${state}</div>
       </div>
       <div class="stage-card__detail">${detail}${isShadow ? ' <span class="pill multi">shadow mode</span>' : ""}</div>
@@ -195,8 +235,8 @@ function renderCollectors(collectors) {
     const row = document.createElement("div");
     row.className = "collector-row";
     row.innerHTML = `
-      <span class="badge" data-state="${online ? "online" : "offline"}" style="border:none; padding:0; background:none;">
-        <span class="badge__dot"></span>
+      <span class="collector-row__name">
+        <span class="badge__dot" style="background:${online ? "var(--success)" : "var(--danger)"}"></span>
         <span class="collector-row__name">${c.name}</span>
       </span>
       <span class="collector-row__age">${online ? fmtAge(c.age) : "no data"}</span>
@@ -216,7 +256,7 @@ function renderIncidents(incidents) {
       return `
         <tr>
           <td class="mono">${time}</td>
-          <td>${inc.stages.join(", ")}</td>
+          <td>${inc.stages.map((s) => STAGE_LABELS[s] || s).join(", ")}</td>
           <td>${inc.alert_types.join(", ")}</td>
           <td>${(inc.confidence * 100).toFixed(0)}%</td>
           <td>${inc.multi_stage ? '<span class="pill multi">multi-stage</span>' : ""}</td>
@@ -232,12 +272,17 @@ function renderGatewayState(enabled) {
   gatewayToggleState.textContent = enabled ? "ON" : "OFF";
 }
 
+function renderLockdown(lockdown) {
+  lockdownBanner.hidden = !lockdown;
+}
+
 async function pollGatewayState() {
   try {
     const res = await fetch("/api/gateway/state", { cache: "no-store" });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
     renderGatewayState(data.security_enabled);
+    renderLockdown(data.lockdown);
   } catch (err) {
     gatewayToggle.dataset.state = "unknown";
     gatewayToggleState.textContent = "?";
@@ -250,10 +295,24 @@ gatewayToggle.addEventListener("click", async () => {
     const res = await fetch("/api/gateway/toggle", { method: "POST" });
     const data = await res.json();
     renderGatewayState(data.security_enabled);
+    renderLockdown(data.lockdown);
   } catch (err) {
     // leave the last-known state showing; next poll will resync
   } finally {
     gatewayToggle.disabled = false;
+  }
+});
+
+lockdownClear.addEventListener("click", async () => {
+  lockdownClear.disabled = true;
+  try {
+    const res = await fetch("/api/gateway/clear_lockdown", { method: "POST" });
+    const data = await res.json();
+    renderLockdown(data.lockdown);
+  } catch (err) {
+    // leave the banner showing; next poll will resync
+  } finally {
+    lockdownClear.disabled = false;
   }
 });
 
@@ -271,7 +330,8 @@ async function poll() {
     connBadge.querySelector(".badge__label").textContent = data.running ? "running" : "stopped";
 
     pushHistory(data.frame);
-    renderKpis(data.frame);
+    renderCharts(data.frame);
+    renderExtraStats(data.frame);
     const alerting = renderStages(data.verdicts);
     renderHero(alerting, data.running);
     renderCollectors(data.collectors);

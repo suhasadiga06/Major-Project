@@ -7,123 +7,80 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
 <body>
-  <main class="panel">
-    <header class="panel__header">
-      <div class="panel__title">
-        <h1>SSR / Motor Control</h1>
-        <p class="panel__subtitle">Coil 0 &middot; %QX0.0 &middot; PLC target{% if mock %} &middot; MOCK MODE{% endif %}</p>
+  <div class="hmi" data-running="false">
+    <header class="hmi__header">
+      <div class="hmi__title">
+        <h1>SSR / MOTOR CONTROL</h1>
+        <p class="hmi__subtitle">Coil 0 &middot; %QX0.0 &middot; PLC target{% if mock %} &middot; MOCK MODE{% endif %}</p>
       </div>
-      <div class="badge" id="conn-badge" data-state="unknown">
-        <span class="badge__dot"></span>
-        <span class="badge__label">connecting&hellip;</span>
+      <div class="hmi__header-right">
+        <span class="last-update">Last update <strong id="updated-value" class="mono">&mdash;</strong></span>
+        <div class="badge" id="conn-badge" data-state="unknown">
+          <span class="badge__dot"></span>
+          <span class="badge__label">connecting&hellip;</span>
+        </div>
       </div>
     </header>
 
-    <section class="stage">
-      <svg id="motor-svg" viewBox="0 0 340 200" class="motor">
-        <defs>
-          <clipPath id="shaftClip">
-            <rect x="196" y="86" width="58" height="28" rx="6"></rect>
-          </clipPath>
-        </defs>
+    <div class="status-strip" id="status-strip"></div>
 
-        <ellipse class="motor__glow" cx="185" cy="100" rx="165" ry="98"></ellipse>
+    <section class="flow-section" aria-label="System architecture">
+      <div class="flow-node flow-node--sm" id="flow-hmi">
+        <span class="flow-node__label">SCADA / HMI</span>
+      </div>
 
-        <g id="motor-assembly">
-          <!-- mounting -->
-          <line class="motor__groundline" x1="34" y1="162" x2="300" y2="162"></line>
-          <rect class="motor__foot" x="75" y="145" width="18" height="17" rx="2"></rect>
-          <rect class="motor__foot" x="157" y="145" width="18" height="17" rx="2"></rect>
+      <div class="flow-link" id="link-modbus" data-active="true">
+        <span class="flow-link__label">MODBUS TCP</span>
+        <span class="flow-link__line"><span class="flow-dot"></span><span class="flow-dot"></span><span class="flow-dot"></span></span>
+      </div>
 
-          <!-- rear end bell + vents -->
-          <rect class="motor__endcap" x="36" y="60" width="20" height="80" rx="8"></rect>
-          <g class="motor__vents">
-            <line x1="41" y1="70" x2="51" y2="70"></line>
-            <line x1="41" y1="82" x2="51" y2="82"></line>
-            <line x1="41" y1="94" x2="51" y2="94"></line>
-            <line x1="41" y1="106" x2="51" y2="106"></line>
-            <line x1="41" y1="118" x2="51" y2="118"></line>
-            <line x1="41" y1="130" x2="51" y2="130"></line>
-          </g>
+      <div class="flow-node flow-node--sm" id="flow-plc">
+        <span class="flow-node__label">PLC</span>
+        <span class="flow-node__meta">HB <strong id="heartbeat-value" class="mono">&mdash;</strong></span>
+      </div>
 
-          <!-- body -->
-          <rect class="motor__body" x="50" y="55" width="150" height="90" rx="16"></rect>
-          <g class="motor__fins">
-            <rect x="70" y="55" width="6" height="90"></rect>
-            <rect x="90" y="55" width="6" height="90"></rect>
-            <rect x="110" y="55" width="6" height="90"></rect>
-            <rect x="130" y="55" width="6" height="90"></rect>
-            <rect x="150" y="55" width="6" height="90"></rect>
-            <rect x="170" y="55" width="6" height="90"></rect>
-          </g>
+      <div class="flow-link" id="link-command" data-active="true">
+        <span class="flow-link__label">COMMAND</span>
+        <span class="flow-link__line"><span class="flow-dot"></span><span class="flow-dot"></span><span class="flow-dot"></span></span>
+      </div>
 
-          <!-- terminal / junction box -->
-          <rect class="motor__jbox" x="103" y="27" width="44" height="30" rx="5"></rect>
-          <rect class="motor__jbox-cap" x="115" y="19" width="20" height="10" rx="2"></rect>
+      <div class="flow-node flow-node--sm" id="flow-ssr">
+        <span class="flow-node__label">SSR</span>
+      </div>
 
-          <!-- nameplate -->
-          <rect class="motor__plate" x="66" y="88" width="46" height="24" rx="3"></rect>
-          <line class="motor__plate-line" x1="72" y1="96" x2="106" y2="96"></line>
-          <line class="motor__plate-line" x1="72" y1="103" x2="94" y2="103"></line>
+      <div class="flow-link flow-link--power" id="link-power" data-active="false">
+        <span class="flow-link__label">AC POWER</span>
+        <span class="flow-link__line"><span class="flow-dot"></span><span class="flow-dot"></span><span class="flow-dot"></span></span>
+      </div>
 
-          <!-- shaft, side-view rotation cue via scrolling diagonal stripes -->
-          <rect class="motor__shaft-base" x="196" y="86" width="58" height="28" rx="6"></rect>
-          <g clip-path="url(#shaftClip)">
-            <g id="shaft-stripes">
-              <rect class="stripe" x="188" y="80" width="7" height="40" rx="2" transform="rotate(-26 191.5 100)"></rect>
-              <rect class="stripe" x="202" y="80" width="7" height="40" rx="2" transform="rotate(-26 205.5 100)"></rect>
-              <rect class="stripe" x="216" y="80" width="7" height="40" rx="2" transform="rotate(-26 219.5 100)"></rect>
-              <rect class="stripe" x="230" y="80" width="7" height="40" rx="2" transform="rotate(-26 233.5 100)"></rect>
-              <rect class="stripe" x="244" y="80" width="7" height="40" rx="2" transform="rotate(-26 247.5 100)"></rect>
-              <rect class="stripe" x="258" y="80" width="7" height="40" rx="2" transform="rotate(-26 261.5 100)"></rect>
-              <rect class="stripe" x="272" y="80" width="7" height="40" rx="2" transform="rotate(-26 275.5 100)"></rect>
-            </g>
-          </g>
+      <div class="motor-cell">
+        <div class="flow-node flow-node--motor" id="flow-motor">
+          <span class="flow-node__label">1 HP MOTOR</span>
+          <span class="flow-node__meta">LOAD <strong id="load-value" class="mono">&mdash;</strong></span>
+          <span class="load-bars" aria-hidden="true">
+            <span class="load-bars__bar"></span>
+            <span class="load-bars__bar"></span>
+            <span class="load-bars__bar"></span>
+            <span class="load-bars__bar"></span>
+          </span>
+        </div>
 
-          <!-- blur ring, faint, only visible while running -->
-          <circle class="motor__blur-ring" cx="266" cy="100" r="37"></circle>
-
-          <!-- coupling / pulley, the clear rotating element -->
-          <g class="motor__coupling" id="rotor">
-            <circle class="motor__coupling-ring" cx="266" cy="100" r="30"></circle>
-            <g class="motor__spokes">
-              <rect x="262.5" y="74" width="7" height="46" rx="3"></rect>
-              <rect x="262.5" y="74" width="7" height="46" rx="3" transform="rotate(120 266 100)"></rect>
-              <rect x="262.5" y="74" width="7" height="46" rx="3" transform="rotate(240 266 100)"></rect>
-            </g>
-            <circle class="motor__hub" cx="266" cy="100" r="10"></circle>
-            <circle class="motor__hub-mark" cx="266" cy="92" r="1.6"></circle>
-          </g>
-        </g>
-      </svg>
-
-      <p class="stage__state" id="state-label">STOPPED</p>
+        <div class="motor-controls">
+          <p class="motor-controls__state" id="state-label">STOPPED</p>
+          <button class="toggle" id="toggle-btn" type="button" role="switch" aria-checked="false" aria-label="Motor power">
+            <span class="toggle__track">
+              <span class="toggle__thumb"></span>
+            </span>
+            <span class="toggle__text" id="toggle-text">TURN ON</span>
+          </button>
+        </div>
+      </div>
     </section>
 
-    <section class="control">
-      <button class="toggle" id="toggle-btn" type="button" role="switch" aria-checked="false" aria-label="Motor power">
-        <span class="toggle__track">
-          <span class="toggle__thumb"></span>
-        </span>
-        <span class="toggle__text" id="toggle-text">TURN ON</span>
-      </button>
+    <section class="charts-section" aria-label="PLC-reported sensor telemetry">
+      <div class="chart-row" id="chart-row"></div>
     </section>
-
-    <footer class="readout">
-      <div class="readout__item">
-        <span class="readout__label">Heartbeat</span>
-        <span class="readout__value mono" id="heartbeat-value">&mdash;</span>
-      </div>
-      <div class="readout__item">
-        <span class="readout__label">Target</span>
-        <span class="readout__value mono" id="target-value">&mdash;</span>
-      </div>
-      <div class="readout__item">
-        <span class="readout__label">Last update</span>
-        <span class="readout__value mono" id="updated-value">&mdash;</span>
-      </div>
-    </footer>
-  </main>
+  </div>
 
   <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 </body>

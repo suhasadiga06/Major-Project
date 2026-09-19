@@ -12,9 +12,11 @@ with None before jsonify -- Python's json module happily emits the
 non-standard `Infinity` token, which JS's JSON.parse rejects.
 
 One exception to "never talks to the PLC": /api/gateway/toggle flips the
-Security Gateway's enforcement state (see ids/gateway.py) by writing
-gateway.state_path -- still no Modbus traffic from this process, just a
-JSON file the separate gateway proxy reads fresh on every request.
+Security Gateway's enforcement state, and /api/gateway/clear_lockdown
+clears a physics-triggered lockdown (see ids/gateway.py, ids/lockdown.py)
+by writing gateway.state_path -- still no Modbus traffic from this
+process, just a JSON file the separate gateway proxy reads fresh on every
+request.
 """
 from __future__ import annotations
 
@@ -52,21 +54,37 @@ def create_app(pipeline: Pipeline) -> Flask:
 
     gateway_state_path = pathlib.Path(CONFIG.get("gateway", {}).get("state_path", "data/gateway_state.json"))
 
-    def _read_gateway_state() -> bool:
+    def _read_gateway_state() -> dict:
         try:
-            return bool(json.loads(gateway_state_path.read_text()).get("security_enabled", False))
+            return json.loads(gateway_state_path.read_text())
         except (OSError, json.JSONDecodeError):
-            return False
+            return {}
+
+    def _write_gateway_state(state: dict) -> dict:
+        gateway_state_path.parent.mkdir(parents=True, exist_ok=True)
+        gateway_state_path.write_text(json.dumps(state))
+        return state
+
+    def _gateway_response(state: dict):
+        return jsonify({
+            "security_enabled": bool(state.get("security_enabled", False)),
+            "lockdown": bool(state.get("lockdown", False)),
+        })
 
     @app.get("/api/gateway/state")
     def api_gateway_state():
-        return jsonify({"security_enabled": _read_gateway_state()})
+        return _gateway_response(_read_gateway_state())
 
     @app.post("/api/gateway/toggle")
     def api_gateway_toggle():
-        enabled = not _read_gateway_state()
-        gateway_state_path.parent.mkdir(parents=True, exist_ok=True)
-        gateway_state_path.write_text(json.dumps({"security_enabled": enabled}))
-        return jsonify({"security_enabled": enabled})
+        state = _read_gateway_state()
+        state["security_enabled"] = not state.get("security_enabled", False)
+        return _gateway_response(_write_gateway_state(state))
+
+    @app.post("/api/gateway/clear_lockdown")
+    def api_gateway_clear_lockdown():
+        state = _read_gateway_state()
+        state["lockdown"] = False
+        return _gateway_response(_write_gateway_state(state))
 
     return app

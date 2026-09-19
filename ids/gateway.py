@@ -23,6 +23,18 @@ this PLC (see attack/README.md, CLAUDE.md):
     same signature Stage 5 (sequence_replay) already treats as a replay.
     Needed separately from Rule A because `replay` crafts a READ request,
     which Rule A's write-only check doesn't touch.
+  RULE L (physics-triggered lockdown): reject ALL writes, from ANY source
+    (even an allowlisted one), while `lockdown` is set in the state file.
+    Rules A/C only ever look at the wire (source IP, replay signature) --
+    they have no sensor data, so they can't tell a legitimate write from
+    one that corrupted a value the physics check (Stage 6) can prove is
+    wrong. See ids/lockdown.py: it flips this flag when Stage 6 raises an
+    FDIA-class incident, closing that gap without this file ever needing
+    to know anything about physics itself. Checked BEFORE Rule A's
+    `security_enabled` gate -- lockdown is an emergency override, not part
+    of the optional on/off toggle. Reads always still pass, so the operator
+    keeps visibility while writes are blocked. Cleared from the dashboard
+    (Security Gateway panel's "Clear lockdown" control) once investigated.
 
 Deliberately a raw byte-level TCP proxy, not a second pymodbus server: only
 the fixed 7-byte MBAP header and the PDU's first byte (function code) need
@@ -61,17 +73,26 @@ class SecurityState:
         self.path = path
         if not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"security_enabled": False}))
+            self.path.write_text(json.dumps({"security_enabled": False, "lockdown": False}))
+
+    def _read(self) -> dict:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return {}
 
     @property
     def enabled(self) -> bool:
-        try:
-            return bool(json.loads(self.path.read_text()).get("security_enabled", False))
-        except (OSError, json.JSONDecodeError):
-            return False
+        return bool(self._read().get("security_enabled", False))
+
+    @property
+    def lockdown(self) -> bool:
+        return bool(self._read().get("lockdown", False))
 
     def set(self, enabled: bool) -> None:
-        self.path.write_text(json.dumps({"security_enabled": enabled}))
+        state = self._read()
+        state["security_enabled"] = enabled
+        self.path.write_text(json.dumps(state))
 
 
 class ReplayGuard:
@@ -130,11 +151,13 @@ class Gateway:
 
     def _evaluate(self, src_ip: str, txn_id: int, pdu: bytes) -> str | None:
         """None if allowed; otherwise a short reason logged and reported."""
+        function_code = pdu[0]
+        if self.state.lockdown and function_code in _WRITE_FUNCTION_CODES:
+            return "lockdown_rejected"
         if not self.state.enabled:
             return None
         if self.replay_guard.is_replay(src_ip, txn_id, pdu):
             return "replay_rejected"
-        function_code = pdu[0]
         if function_code in _WRITE_FUNCTION_CODES and src_ip not in self.allowlist:
             return "unauthorized_write_rejected"
         return None
