@@ -114,7 +114,13 @@ class SnifferCollector(Collector):
         # touched from _on_packet's thread (scapy's capture thread), so it
         # needs no lock, unlike _events/_conns which the aggregator thread
         # also reads.
-        self._seen_pdus: dict[tuple[str, int], tuple[bytes, float]] = {}
+        # Keyed by (src, src_port, txn_id): txn IDs are only unique per TCP
+        # connection, and several legitimate clients on one host (poller,
+        # bridge, HMI) each count from 1 on their own connection.
+        self._seen_pdus: dict[tuple[str, int, int], tuple[bytes, float]] = {}
+        # TCP segments already counted, so a retransmit or a doubled capture
+        # (same seq) isn't mistaken for a replay (a real replay is a NEW segment).
+        self._seen_segs: dict[tuple[str, int, int], float] = {}
         self._last_prune_ts = 0.0
 
     def _run(self) -> None:
@@ -156,12 +162,26 @@ class SnifferCollector(Collector):
             self._conns[(ip.src, tcp.sport, ip.dst, tcp.dport)] = now
 
         if Raw in pkt and ip.dst == self.plc_ip and tcp.dport == self.plc_port:
-            cat = self._classify_request(ip.src, bytes(pkt[Raw].load))
+            if self._is_retransmit(ip.src, tcp.sport, tcp.seq, now):
+                return
+            cat = self._classify_request(ip.src, bytes(pkt[Raw].load), tcp.sport)
             if cat:
                 with self._lock:
                     self._events.append((now, cat))
 
-    def _classify_request(self, src: str, payload: bytes) -> str | None:
+    def _is_retransmit(self, src: str, sport: int, seq: int, now: float) -> bool:
+        key = (src, sport, seq)
+        with self._lock:
+            if key in self._seen_segs:
+                return True
+            self._seen_segs[key] = now
+            if len(self._seen_segs) > 5000:
+                cutoff = now - 10.0
+                for k in [k for k, ts in self._seen_segs.items() if ts < cutoff]:
+                    del self._seen_segs[k]
+        return False
+
+    def _classify_request(self, src: str, payload: bytes, sport: int = 0) -> str | None:
         if len(payload) < 8:
             return "malformed"
         txn, proto_id, length, _unit = struct.unpack(">HHHB", payload[:7])
@@ -195,16 +215,16 @@ class SnifferCollector(Collector):
         if not valid:
             return "bad_addr"
 
-        if self._is_replay(src, txn, payload):
+        if self._is_replay(src, sport, txn, payload):
             return "duplicate"
 
         return "write" if fc in _WRITE_FCS else "poll"
 
-    def _is_replay(self, src: str, txn: int, payload: bytes) -> bool:
+    def _is_replay(self, src: str, sport: int, txn: int, payload: bytes) -> bool:
         """True if this exact (src, txn_id, payload) was already seen within
         replay_window_s -- a captured request resent verbatim."""
         now = time.time()
-        key = (src, txn)
+        key = (src, sport, txn)
         prev = self._seen_pdus.get(key)
         self._seen_pdus[key] = (payload, now)
 

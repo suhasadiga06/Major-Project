@@ -103,8 +103,10 @@ class ReplayGuard:
         self._seen: dict[tuple, float] = {}
         self._lock = threading.Lock()
 
-    def is_replay(self, src_ip: str, txn_id: int, pdu: bytes) -> bool:
-        key = (src_ip, txn_id, pdu)
+    def is_replay(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0) -> bool:
+        # src_port: txn IDs are per-TCP-connection; two legit clients on one host
+        # (poller, HMI) would otherwise collide on identical (txn, PDU).
+        key = (src_ip, src_port, txn_id, pdu)
         now = time.time()
         with self._lock:
             cutoff = now - self.window_s
@@ -149,14 +151,14 @@ class Gateway:
         self._running = False
         self._srv: socket.socket | None = None
 
-    def _evaluate(self, src_ip: str, txn_id: int, pdu: bytes) -> str | None:
+    def _evaluate(self, src_ip: str, txn_id: int, pdu: bytes, src_port: int = 0) -> str | None:
         """None if allowed; otherwise a short reason logged and reported."""
         function_code = pdu[0]
         if self.state.lockdown and function_code in _WRITE_FUNCTION_CODES:
             return "lockdown_rejected"
         if not self.state.enabled:
             return None
-        if self.replay_guard.is_replay(src_ip, txn_id, pdu):
+        if self.replay_guard.is_replay(src_ip, txn_id, pdu, src_port):
             return "replay_rejected"
         if function_code in _WRITE_FUNCTION_CODES and src_ip not in self.allowlist:
             return "unauthorized_write_rejected"
@@ -176,7 +178,7 @@ class Gateway:
                 if pdu is None:
                     break
 
-                reason = self._evaluate(src_ip, txn_id, pdu)
+                reason = self._evaluate(src_ip, txn_id, pdu, addr[1])
                 if reason:
                     log.warning("BLOCKED %s: src=%s fc=%d txn=%d", reason, src_ip, pdu[0], txn_id)
                     client_sock.sendall(_exception_response(txn_id, unit_id, pdu[0]))
