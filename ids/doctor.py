@@ -8,12 +8,16 @@ one glance, what's wrong and what to edit, before you're staring at a
 Modbus timeout traceback mid-demo.
 
     python -m ids.doctor
+
+If anything fails, `python -m ids.netfix` detects and writes the per-machine
+values (ids/config.local.yaml) for you instead of editing config.yaml by hand.
 """
 from __future__ import annotations
 
 import socket
 
-from .config import CONFIG
+from .config import CONFIG, LOCAL_CONFIG_PATH
+from .netdetect import interface_ips, interface_names, local_ipv4s
 
 
 def _check_plc() -> None:
@@ -25,7 +29,7 @@ def _check_plc() -> None:
         print(f"[FAIL] PLC NOT reachable at {ip}:{port} ({e})")
         print("       -> are you on the same network as the Pi (GAT-Connect)?")
         print("       -> SSH to the Pi and run `hostname -I` -- if it differs from")
-        print(f"          {ip}, update plc.ip in ids/config.yaml")
+        print(f"          {ip}, run `python -m ids.netfix` and enter the new address")
         _print_local_ips()
 
 
@@ -55,7 +59,8 @@ def _check_arduino() -> None:
                 print(f"          {p.device}  ({p.description})")
         else:
             print("       -> no serial ports detected at all -- is the Arduino plugged in?")
-        print("       -> update serial.arduino.port in ids/config.yaml to match")
+        print("       -> run `python -m ids.netfix` (auto-detects it), or set serial.arduino.port")
+        print("          in ids/config.local.yaml")
 
 
 def _check_allowlist() -> None:
@@ -66,51 +71,49 @@ def _check_allowlist() -> None:
     if ids_host not in local_ips:
         print(f"[FAIL] network.ids_host {ids_host!r} is not one of this machine's own IPs")
         print(f"       -> this machine's IPv4 addresses: {', '.join(local_ips) or '(none found)'}")
-        print("       -> update network.ids_host in ids/config.yaml, and make sure the")
-        print("          matching entry in network.allowlist is updated too -- otherwise")
-        print("          the gateway (Rule A) will reject this laptop's OWN writes as")
-        print("          'unauthorized_write_rejected' the moment Security Gateway is ON")
+        print("       -> run `python -m ids.netfix` -- it sets network.ids_host AND the matching")
+        print("          allowlist entry together (if they drift apart the gateway rejects this")
+        print("          laptop's OWN writes the moment Security Gateway is ON)")
     elif ids_host not in allowlist:
         print(f"[FAIL] network.ids_host {ids_host!r} matches this machine, but isn't in network.allowlist")
-        print("       -> add it to network.allowlist in ids/config.yaml")
+        print("       -> run `python -m ids.netfix` (or add it to network.allowlist in ids/config.local.yaml)")
     else:
         print(f"[PASS] network.ids_host {ids_host!r} matches this machine and is allowlisted")
 
 
 def _local_ipv4s() -> list[str]:
-    hostname = socket.gethostname()
-    try:
-        return sorted({
-            info[4][0]
-            for info in socket.getaddrinfo(hostname, None, socket.AF_INET)
-            if info[4][0] != "127.0.0.1"
-        })
-    except OSError:
-        return []
+    return local_ipv4s()
 
 
 def _check_sniff_interface() -> None:
     configured = CONFIG["network"]["sniff_interface"]
-    try:
-        from scapy.arch.windows import get_windows_if_list
-        names = [i["name"] for i in get_windows_if_list()]
-    except Exception as e:
-        print(f"[SKIP] could not enumerate network interfaces ({e})")
+    names = interface_names()
+    if not names:
+        print("[SKIP] could not enumerate network interfaces (is scapy/Npcap installed?)")
         return
 
-    if configured in names:
-        print(f"[PASS] sniff_interface {configured!r} exists on this machine")
+    ids_host = CONFIG["network"]["ids_host"]
+    if configured in names and ids_host in interface_ips(configured):
+        print(f"[PASS] sniff_interface {configured!r} exists and holds {ids_host}")
+    elif configured in names:
+        # It exists, but an adapter that does not hold ids_host (e.g. an unplugged
+        # "Ethernet" while the laptop is on Wi-Fi) captures nothing useful.
+        print(f"[FAIL] sniff_interface {configured!r} exists but does NOT hold {ids_host} -- it is not the adapter")
+        print("       carrying PLC traffic, so Stages 1/4/5 would see nothing")
+        print("       -> run `python -m ids.netfix`")
     else:
         print(f"[FAIL] configured sniff_interface {configured!r} not found on this machine")
         print("       -> interfaces actually present right now:")
         for n in names:
             print(f"          {n!r}")
-        print("       -> update network.sniff_interface in ids/config.yaml,")
-        print("          picking whichever adapter actually routes to plc.ip")
+        print("       -> run `python -m ids.netfix` -- it picks the adapter that actually")
+        print("          routes to plc.ip")
 
 
 def main() -> None:
     print("=== SCADA IDS preflight ===")
+    if not LOCAL_CONFIG_PATH.exists():
+        print("[FAIL] no ids/config.local.yaml on this laptop yet -> run `python -m ids.netfix`")
     _check_plc()
     _check_allowlist()
     _check_arduino()

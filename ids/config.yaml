@@ -20,16 +20,18 @@ plc:
   hr_power: 5               # %QW5  ApparentPower_x10  (R/W) -- watts (V*I) * 10
 
 network:
-  ids_host: "172.16.22.102"     # this laptop's Ethernet IP -- traffic to plc.ip actually routes via Ethernet, not Wi-Fi (verified with Find-NetRoute); re-check each session, DHCP
-  allowlist:                    # hosts permitted to WRITE the PLC (Modbus FC5/FC15)
-    - "172.16.22.102"           # this laptop -- it's currently the only thing writing coil 0 (hmi/), so it's its own "legitimate master" for now
-  sniff_interface: "Ethernet"   # actual route to plc.ip goes via this adapter (Realtek PCIe GbE), NOT Wi-Fi -- verified with `Find-NetRoute -RemoteIPAddress <plc.ip>`; re-check if this laptop's network path changes
+  # PER-MACHINE -- do not put real values here. They are set in the git-ignored
+  # ids/config.local.yaml by `python -m ids.netfix` (run it every session, on every laptop).
+  ids_host: "REPLACE_ME"        # the IDS laptop's IP; on the Kali laptop this is where the gateway is dialed
+  allowlist:                    # hosts permitted through the gateway when Security Gateway is ON: the IDS laptop itself, NEVER the attack laptop
+    - "REPLACE_ME"
+  sniff_interface: "REPLACE_ME" # IDS laptop's adapter that routes to plc.ip ("Ethernet" / "Wi-Fi")
   sniff_bpf: "tcp port 502"
   replay_window_s: 60           # Stage 5: how long an exact (src, MBAP txn_id, payload) is remembered for duplicate/replay detection
 
 serial:
   arduino:
-    port: "COM13"         # Arduino Uno, USB VID:PID=2341:0043 -- re-check if replugged into a different port
+    port: "REPLACE_ME"    # PER-MACHINE (Arduino Uno, VID:PID 2341:0043) -- set by `python -m ids.netfix`
     baud: 115200
   pzem:                   # NOT active until the module responds -- collector stays disabled
     enabled: false

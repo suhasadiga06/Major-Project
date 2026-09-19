@@ -1,0 +1,24 @@
+# Copy to config.local.yaml (git-ignored) -- or, better, don't hand-write it:
+# run `python -m ids.netfix` and it detects and writes these for you
+# (`--ids` / `--attack <ip>` for non-interactive use).
+#
+# Only the settings that are per-machine live here; everything else stays in
+# the shared config.yaml. Values below are merged OVER config.yaml.
+
+# --- on the IDS/HMI laptop (the one running `python -m ids.run`) ---
+network:
+  ids_host: "172.16.10.217"     # THIS laptop's IP on the adapter that routes to the PLC
+  allowlist:
+    - "172.16.10.217"           # same value as ids_host; never put the attack laptop here
+  sniff_interface: "Wi-Fi"      # that adapter's name ("Ethernet" when the cable is in)
+serial:
+  arduino:
+    port: "COM4"                # wherever the Arduino landed
+
+# --- on the Kali/attack laptop: only ids_host matters ---
+# network:
+#   ids_host: "172.16.10.217"   # the IDS laptop's CURRENT IP (shown on its dashboard toggle)
+
+# --- on either, only if the Pi's DHCP address changed ---
+# plc:
+#   ip: "172.16.14.202"

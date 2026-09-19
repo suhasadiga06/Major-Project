@@ -16,6 +16,9 @@ data/*.db-journal
 data/gateway_state.json
 !data/**/.gitkeep
 
+# per-machine network/serial overrides -- written by `python -m ids.netfix`
+ids/config.local.yaml
+
 # editor / OS
 .vscode/
 .idea/

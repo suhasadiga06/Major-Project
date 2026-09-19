@@ -19,6 +19,7 @@ import threading
 from .bridge import FDIABridge
 from .config import CONFIG
 from .gateway import Gateway
+from .netdetect import network_problems
 from .pipeline import Pipeline
 
 log = logging.getLogger("ids.run")
@@ -90,6 +91,8 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
     )
+    for problem in network_problems(CONFIG):
+        log.warning("%s  ->  run `python -m ids.netfix`", problem)
     pipe, bridge, gateway = build()
     _start_dashboard(pipe)
     bridge.start()
