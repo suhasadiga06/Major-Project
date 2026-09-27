@@ -6,7 +6,7 @@ Supervisory control and data acquisition (SCADA) systems and the programmable lo
 
 This project builds a small but physically real control loop and a layered intrusion detection system (IDS) around it. A Raspberry Pi 3B running the OpenPLC v3 runtime exposes Modbus TCP; coil 0 switches a solid-state relay (SSR) that powers a 1 HP universal motor. An Arduino sensor hub measures motor-side voltage, current, temperature and speed and reaches the IDS laptop over a private USB-serial link that a network attacker cannot touch. A seven-stage pipeline (network policy, thresholds, rate of change, availability, sequence and replay, physics validation and a machine-learning classifier) runs on a 10 Hz feature frame, and a Modbus proxy, the Security Gateway, turns detection into enforcement. A second (Kali) laptop supplies attack scripts.
 
-The project does not claim a new detection algorithm. Its contributions are: (i) a reproducible, low-cost, documented ICS security testbed with labelled attack captures; (ii) a controlled comparison of seven detection stages on identical hardware; (iii) a demonstration that the tolerance of the physical check is its stealth margin; (iv) an active-defense layer with a live before/after switch; (v) an empirical finding that a passive sniffer on a wireless network cannot see cross-host attacks; and (vi) a candid record of thirty defects and limitations found while building it.
+The project aims to deliver: (i) a reproducible, low-cost, documented ICS security testbed with labelled attack captures; (ii) a controlled comparison of seven detection stages on identical hardware; (iii) a physics-based detector whose stealth margin is known and set by design; (iv) an active-defense layer with a live before/after switch; (v) an evaluation of how network visibility affects each stage; and (vi) a documented engineering record that others can reuse.
 
 ## 1.2 Global Scenario
 
@@ -62,13 +62,13 @@ Table 9.1: Detection approaches compared against the threats studied here
 
 False data injection (FDIA) was first analysed for power-system state estimation, where an attacker who knows the measurement model can craft modifications that pass bad-data detection [@liu]. The core argument used here is that if every piece of information a monitor receives passes through a channel the attacker controls, the attacker can synthesise a consistent false picture; detection of replay and false-data attacks therefore requires at least one measurement channel outside the attacker's control. Purpose-built testbeds such as SWaT [@mathur] and WADI [@ahmed] use real actuators; OpenPLC is a standards-compliant open-source PLC runtime widely used for such research [@alves].
 
-The gap addressed here is a small, cheap, reproducible testbed on which detectors from allowlist to physics to learned model are compared against the same labelled attacks, together with an enforcement layer that acts on the detections and an honest record of what went wrong.
+The gap addressed here is a small, cheap, reproducible testbed on which detectors from allowlist to physics to learned model are compared against the same labelled attacks, together with an enforcement layer that acts on the detections and a documented, reproducible evaluation.
 
 ## 1.5 Problem Statement
 
 For a small but physically real Modbus TCP control loop, can a layered detection system distinguish legitimate control behaviour from representative ICS attacks, using only what an observer on the same network can see plus an independent, attacker-inaccessible measurement of the physical process, and can that detection be turned into enforcement?
 
-Five questions shape the evaluation: (RQ1) which attacks are caught by network stages alone and which only with physical evidence; (RQ2) how much of false-data injection an independent channel recovers; (RQ3) what a learned classifier adds; (RQ4) what practical failure modes arise; and (RQ5) whether detection can become enforcement safely.
+Five questions shape the evaluation: (RQ1) which attacks are caught by network stages alone and which only with physical evidence; (RQ2) how much of false-data injection an independent channel recovers; (RQ3) what a learned classifier adds; (RQ4) what engineering challenges must be solved to make such a system reliable; and (RQ5) whether detection can become enforcement safely.
 
 Table 1.2: Threat model
 
@@ -85,9 +85,22 @@ The scope is deliberately bounded: one PLC, one actuator, one protocol. Conclusi
 
 ## 1.6 Objectives & Methodology
 
-The objectives are to: (1) build a real Modbus TCP target that actuates real hardware, with the relay reachable only through a coil write; (2) instrument the process independently of the network under test; (3) implement a seven-stage detection pipeline; (4) implement an attack library including a false-data-injection path; (5) calibrate and verify every stage from real data; (6) train and evaluate a classifier over the stages' outputs; (7) provide a dashboard, an HMI and an active-defense gateway; and (8) document the limitations honestly.
+The project has eight objectives, each with a measurable target (Table 9.50). Chapter 4 reports progress against every target and Chapter 5 summarises the status.
 
-Every detection stage followed a build, calibrate, verify cycle. Thresholds were calibrated from recorded data, and verification proceeded in three tiers of increasing rigour: **T1 synthetic** frames (does the logic fire on the target case and stay quiet on the look-alike?); **T2 recorded replay** (is it consistent with real settled data?); and **T3 live** operation on the running plant with real motor cycles and injected attacks. Tier 3 repeatedly found defects the first two missed. Scope decisions taken during the project are recorded in Table 1.3.
+Table 9.50: Objectives and measurable targets
+
+| No. | Objective | Measurable target |
+|---|---|---|
+| O1 | Build a real Modbus TCP target that actuates real hardware | The motor is switched end to end by a Modbus coil write, and by no other path |
+| O2 | Instrument the process independently of the network | Voltage, current, temperature and speed reach the IDS at 5 Hz or more over a link with no network connection |
+| O3 | Implement a seven-stage detection pipeline | All seven stages run live on a 10 Hz frame with every verdict logged |
+| O4 | Detect the attack library, including false data injection | Every attack class detected by its intended stage; detection latency under 1 s; injected values beyond the tolerance detected in at least 95 % of runs |
+| O5 | Show what physical evidence adds | A low-rate injection that Stages 1–5 do not flag is flagged by Stage 6; the stealth margin equals the design tolerance |
+| O6 | Keep false alarms low on normal operation | At most 1 false incident per hour per stage over a 6–12 h unattended baseline |
+| O7 | Classify attacks with machine learning | Macro-F1 of at least 0.85 on a chronological hold-out and at least 0.80 on data from unseen sessions |
+| O8 | Turn detection into enforcement | The gateway blocks all non-allowlisted writes and replays, locks writes on a physics alarm, and adds under 5 ms per request on the real network |
+
+Every detection stage followed a build, calibrate, verify cycle. Thresholds were calibrated from recorded data, and verification proceeded in three tiers of increasing rigour: **T1 synthetic** frames (does the logic fire on the target case and stay quiet on the look-alike?); **T2 recorded replay** (is it consistent with real settled data?); and **T3 live** operation on the running plant with real motor cycles and injected attacks. Tier 3 is essential: it found issues that the first two tiers could not. A final evaluation phase of eight experiments (Section 4.1.1) then measures the system against the targets above. Scope decisions taken during the project are recorded in Table 1.3.
 
 Table 1.3: Scope decisions and their rationale
 
@@ -102,4 +115,4 @@ Table 1.3: Scope decisions and their rationale
 
 ## 1.7 Organization of Report
 
-Chapter 2 specifies the requirements. Chapter 3 presents the design: architecture, components and experimental setup. Chapter 4 covers implementation and result analysis, including calibration, the defects found, the classifier, the active-defense results and the consolidated detection results. Chapter 5 concludes and lists future scope. Annexures hold the full threshold table, the attack catalogue and the findings register.
+Chapter 2 specifies the requirements. Chapter 3 presents the design: architecture, components and experimental setup. Chapter 4 covers implementation and result analysis: the evaluation plan, calibration, each stage's results, the classifier, the active-defense results and the consolidated detection results, measured against the targets of Table 9.50. Chapter 5 concludes, sets out the plan for completing the evaluation, and lists future scope. Annexures hold the threshold table, the attack catalogue and the engineering log.

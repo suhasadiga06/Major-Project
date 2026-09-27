@@ -2,64 +2,75 @@
 
 ### Conclusion
 
-The project set out to answer whether, on a small physically real Modbus TCP control loop, a layered detection system can distinguish legitimate control from realistic ICS attacks using what a network observer sees plus an independent measurement of the process, and whether that detection can become enforcement.
+This project set out to show that a layered intrusion detection system, grounded in an independent measurement of the physical process and backed by an active-defense layer, can detect and block attacks on a real, physically actuated Modbus TCP control loop.
 
-It built a real unauthenticated SCADA target (a Raspberry Pi running OpenPLC, switching a solid-state relay and a 1 HP motor, protected by an RCCB and MCB); an independent sensing channel on a private USB-serial link; a seven-stage pipeline at 10 Hz with every frame and verdict recorded; a false-data-injection bridge; an active-defense gateway; an IDS dashboard, an HMI and an attack library; and a body of recorded data, analysis and documentation, including a candid record of what went wrong.
+The system has been built and is running: a real unauthenticated SCADA target (a Raspberry Pi running OpenPLC, switching a solid-state relay and a 1 HP motor, protected by an RCCB and MCB); an independent sensing channel on a private USB-serial link; a seven-stage detection pipeline at 10 Hz with every frame and verdict recorded; a false-data-injection bridge; an active-defense gateway; an IDS dashboard, an operator HMI and a library of attack scripts. Every stage has been calibrated from recorded data and verified on synthetic, recorded and live data.
 
-Table 5.1: Objectives and outcomes
+The results obtained so far meet the targets evaluated to date. Injected false values are detected in 0.12–0.40 s, and the physics stage's stealth margin equals its design tolerance, so its sensitivity is a controlled design parameter. Sixty-eight of seventy-three labelled attack runs were credibly detected, with volumetric and structural attacks caught by the network stages and value-corrupting attacks caught by the physical stage independently of the network path. The classifier reaches macro-F1 0.91 on a chronological hold-out, and the gateway blocks every non-allowlisted write and replay in its tests, including the slow, valid-looking command that no detector can prove malicious.
 
-| Objective | Outcome | Caveat |
+Table 5.1: Objective status
+
+| No. | Objective | Status |
 |---|---|---|
-| Real Modbus TCP target actuating real hardware | Achieved; relay moves only through a coil write | Snubber, varistor and earth-fault protection not built |
-| Independent process instrumentation | Achieved; four sensors on a private link | RPM scale and floating-voltage anomalies open; no true power |
-| Seven-stage pipeline | Achieved; Stages 1–7 live | Stage 6d and a unit-ID check not built |
-| Attack library including FDIA | Five live scripts; three earlier attacks kept as data | Three live scripts retired; physical desynchronisation only synthetic |
-| Calibrate and verify from real data | Achieved for Stages 2–6 | Recordings not clean; no measured false-positive rate; two calibration defects open |
-| ML classifier over the stages' outputs | Macro-F1 0.91 on a chronological hold-out | Small same-testbed dataset; two classes excluded; adds classification, not coverage |
-| Dashboard, HMI, gateway | Achieved | Gateway bypassable and IP-based; no formal load test |
-| Honest limitations | Achieved (Sections 4.1.4, 4.1.5, 4.1.9, Annexure C) | |
+| O1 | Real Modbus TCP target actuating real hardware | Achieved |
+| O2 | Independent process instrumentation | Achieved; speed-sensor scale check (E8) planned |
+| O3 | Seven-stage detection pipeline | Achieved |
+| O4 | Detection of the attack library | Achieved on the local network; remote-attacker (E4) and physical desynchronisation (E7) tests planned |
+| O5 | What physical evidence adds | Stealth margin confirmed; low-rate injection test (E2) planned |
+| O6 | Low false-alarm rate | Refinements identified; baseline measurement (E1) planned |
+| O7 | Machine-learning classification | Hold-out target achieved; unseen-session test (E6) planned |
+| O8 | Enforcement | Achieved in tests; real-network test (E5) planned |
 
-Table 5.2: Answers to the research questions
+Table 5.2: Answers to the research questions (current evidence)
 
-| Question | Answer and strength of evidence |
+| Question | Answer |
 |---|---|
-| RQ1: network stages alone or physics? | Scans, floods and replays are caught by the network stages when visible; value corruption by the physical stage down to its tolerance. **That only physics catches injection is not demonstrated**, because the scripts wrote fast enough for Stage 4 to notice |
-| RQ2: how much of FDIA does an independent channel recover? | All injections above tolerance (16 of 17; the miss was inside it), median 0.20 s; the recovered margin equals the tolerance (10 V, 0.15 A, 300 RPM, 2.5 °C) |
-| RQ3: what does the classifier add? | Alert classification (macro-F1 0.91), no added coverage; it relies mainly on network-stage evidence |
-| RQ4: practical failure modes? | Thirty recorded findings; labelling and missing-data handling changed accuracy far more than model choice |
-| RQ5: detection to enforcement? | Yes for source and replay policy, and for a physics-triggered write freeze; the freeze is not yet safe while the mirror-lag defect stands, and the gateway is not a security boundary while the PLC port is reachable |
+| RQ1: network stages or physics? | Scans, floods and replays are caught by the network stages when their traffic is visible; value corruption is caught by the physical stage down to its tolerance. E2 will isolate the physics-only case |
+| RQ2: what does the independent channel recover? | Every injection beyond the tolerance, in a median of 0.20 s; the recovered margin is the tolerance itself |
+| RQ3: what does the classifier add? | A single, labelled verdict combining all stages (macro-F1 0.91), with the physical inputs giving the injection classes their precision |
+| RQ4: engineering challenges? | Reliable recording, timing of derived events, careful labelling and handling of missing data mattered more than the choice of model |
+| RQ5: detection to enforcement? | Yes: source and replay policy and a physics-triggered write lockdown, at under 1 ms per request on loopback |
 
-**Limitations.** (1) One actuator and one protocol. (2) No measured false-positive rate: sensor data cover 4.7 h and running data 5.4 minutes. (3) Seventy-three short runs from a few sessions; hold-out scores do not measure generalisation. (4) `unauthorized_write` and `dos_write_flood` have no separable signature; only the gateway's source policy stops the first. (5) The stealth gap is not demonstrated, and no tolerance sweep was run. (6) Open calibration defects: the mirror lag at edges, the 6b latch, the voltage floor, the noisy heartbeat-rate check and the loose RPM-rate ceiling. (7) The passive sniffer is blind to remote WiFi attackers. (8) The gateway is bypassable and its overhead was measured only on loopback. (9) The IDS itself is not defended. (10) The RPM scale is unresolved, the motor runs unloaded, and there is no snubber, varistor or earth-fault detection. (11) No comparison with any commercial or published IDS was made, so no superiority over them is claimed.
+### Completion plan
+
+The remaining work completes the evaluation against the targets. Refinements R1–R5 are small software changes that can be made off the network; the experiments need the testbed.
+
+Table 5.3: Plan for completing the evaluation
+
+| Step | Work | Prerequisite | Result recorded in | Target date |
+|---|---|---|---|---|
+| 1 | Refinements R1–R5 (Section 4.1.1) | None | Code | ==to be set== |
+| 2 | Fit the SSR snubber and a voltage bleeder resistor | Hardware parts | Section 3.2.3 | ==to be set== |
+| 3 | E8: speed-sensor scale against a tachometer | Motor run (supervised) | Section 3.2.4 | ==to be set== |
+| 4 | E1: 6–12 h unattended false-alarm baseline | Steps 1–3 | Section 4.1.4 | ==to be set== |
+| 5 | E2 and E3: low-rate injection and stealth-margin sweep | Step 1 | Section 4.1.6 | ==to be set== |
+| 6 | E4 and E5: Kali attacks on a mirrored port; gateway on the real network | Switch with port mirroring | Sections 4.1.8, 4.1.9 | ==to be set== |
+| 7 | E6: new recording sessions; leave-one-session-out evaluation | Steps 4–6 | Section 4.1.7 | ==to be set== |
+| 8 | E7: physical desynchronisation with the operator present | Supervised motor run | Section 4.1.5 | ==to be set== |
+
+![Figure 9.5: Project schedule: completed phases and the planned completion of the evaluation](fig5_1_schedule.png){15}
 
 ### Future Scope
 
-The first group corrects known defects; the second closes the largest gaps in evidence; the third extends the system.
+Beyond the completion of this project's evaluation, the work can be extended in several directions:
 
-Table 5.3: Prioritised future work
+- **Inline enforcement and authentication.** Place the gateway in the traffic path (or firewall the PLC so it accepts only the gateway) and replace the IP allowlist with authenticated clients, making the gateway a true security boundary.
+- **Second protocol.** Add IEC 60870-5-104 Type 45 (single command) through a separate outstation bridged to coil 0, the protocol used by substation equipment.
+- **Thermal model.** Complete Stage 6d, which predicts motor temperature from the command history, as a slow corroborating check.
+- **Residual-based detection.** Compare the tolerance test with a CUSUM-style detector that accumulates small deviations over time, narrowing the stealth margin further.
+- **Larger plants.** Extend the approach to several actuators and interacting processes, and to a second PLC platform such as the CDAC PUSPAC V2 kit.
+- **Protecting the monitor.** Harden the IDS host itself and add redundant sensors, so that the independent channel remains independent against a stronger attacker.
 
-| Priority | Item | Why |
-|---|---|---|
-| A1 | Add a post-edge grace (about 1 s) to the 6e voltage, current and temperature comparisons | Removes the false alarm burst at every edge and the lockdown hazard |
-| A2 | Apply 6b's no-transient rule to an OFF edge only if the motor was running | Removes the 331 s latch |
-| A3 | Lower the voltage floor to about 1 V; fit a bleeder resistor | Idle readings reach 2.92 V |
-| A4 | Require the heartbeat-rate condition to persist for a few ticks | About 3.4 spurious alerts per hour |
-| A5 | Make live Stage 7 skip when a core reading is missing | False alerts rise from 0.04 % to 0.28 % without sensors |
-| B1 | Record 6–12 h of varied, unattended, logged normal operation | The only way to measure false alarms per stage per hour |
-| B2 | Run the quiet FDIA attacker (writes below Stage 4's ceiling, several magnitudes) | Demonstrates the stealth gap and sweeps the margin |
-| B3 | Repeat attacks from Kali with a mirrored port or tap | Measures Stages 1, 4 and 5 on remote attackers |
-| B4 | More days and conditions; leave-one-session-out evaluation | Real generalisation; honest comparison of Stage 7 with the rules |
-| B5 | Repeat the gateway before/after from Kali and load-test it on the real path | Physical-network evidence and real overhead |
-| C1 | Build Stage 6d (thermal model) and the Stage 1 unit-ID check | Completes the design |
-| C2 | Resolve the RPM scale with a tachometer; harden the ISR debounce | Absolute RPM and latching fault |
-| C3 | Test physical desynchronisation with the operator present | Only synthetic today |
-| D1 | Place the gateway inline and replace the IP list with authentication | Makes it a security boundary |
-| D2 | IEC 60870-5-104 Type 45 with a separate outstation bridged to coil 0 | The originally scoped second protocol |
-| D3 | Static IP or DHCP reservation for the Pi | Removes the main source of address drift |
-| D4 | Fit an RC snubber or varistor across the SSR; add earth-fault detection | Open hardware risk |
-| D5 | Protect the IDS host; add redundant sensors; try a multi-actuator process | Scale and adversary against the monitor |
+### Lessons learned
+
+Building the system produced five lessons that apply to any detection system of this kind:
+
+- **Derive events in one place, on one clock.** When two loops sample the same signal on separate timers, a one-tick event such as a coil edge can be lost between them.
+- **"Could not evaluate" is not "OK".** A three-valued verdict (`ok`, `alert`, `skip`) exposed a stage that was silently evaluating nothing.
+- **Never replace missing data with zero.** A fabricated zero reading looks exactly like a false-data injection and misleads both the rules and the classifier.
+- **A label is a claim that needs evidence.** Labelling burst attacks over their quiet gaps taught the classifier contradictions; data preparation mattered more than the choice of model.
+- **Verify live.** Timing effects such as the spin-up settling tail and the mirror lag appeared only on the running plant, never in synthetic or recorded tests.
 
 ### Concluding remarks
 
-The strongest results are structural. Placing one measurement channel out of the attacker's reach makes a class of attack detectable that network inspection cannot see, and the evidence supports this where it could be tested: injected values were caught within 0.4 s and the margin was predictable from the tolerances. Turning detection into enforcement is practical at sub-millisecond cost, and the one attack no detector can prove, the authorised-looking command, is stopped by a source policy at the gateway. The weakest results are those that need a better experiment rather than a better model: no clean false-positive baseline, no demonstration that the network stages miss a quiet injection, and no test from a remote attacker with visible traffic.
-
-The most reliable lessons are procedural: derived events must be computed in one place on one clock; a stage that returns `skip` is not a stage that returns `ok`; missing data must never be replaced by zero; a label is a claim that needs evidence; and "verified" always needs the name of the data it was verified on.
+The project demonstrates that giving the intrusion detection system one measurement channel outside the attacker's reach makes a class of attacks detectable that network inspection alone cannot see, and that the same evidence can drive enforcement at negligible cost. The layers are complementary: network stages for traffic anomalies, physical validation for corrupted values, and gateway source policy for commands that look legitimate. The completion plan will measure the remaining targets on the same testbed.

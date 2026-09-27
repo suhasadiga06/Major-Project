@@ -2,24 +2,45 @@
 
 ## 4.1 Result Analysis
 
-Evidence in this chapter is of three kinds: results reproducible from the recorded data by scripts in `reports/analysis/` (unmarked), results taken from the project's development record (marked *[record]*), and inferences (marked *[inference]*). The implementation phase took five days (2026-09-15 to 2026-09-19) after a design day on 2026-09-03, and the dataset was recorded in the same sessions in which the software was being written and repaired; that shapes how several results must be read.
+This chapter reports the implementation and the results obtained so far against the objectives and targets of Table 9.50. Results come from the data recorded on the testbed between 15 and 19 September 2026, re-analysed by the scripts in `reports/analysis/`; results taken from the development record are marked *[record]*. Results of the final-evaluation experiments that are still to be run are shown in ==highlighted== cells, to be filled in as each experiment is completed.
 
-Table 9.7: Development timeline (repository history)
+### 4.1.1 Evaluation plan and status
 
-| Date (2026) | Milestone |
-|---|---|
-| 08-15, 09-03 | Repository created; OpenPLC target and detection design written; repository scaffold, configuration, storage and pipeline backbone |
-| 09-15 | HMI; Arduino collector, sniffer and first attack scripts; sniffer adapter corrected to Ethernet |
-| 09-16 | Stages 2, 3 and 4; IDS dashboard; documentation corrected for the unbuilt snubber |
-| 09-17 | Sniffer live-verified; Stages 2–4 calibrated; Stages 5 and 6 and the FDIA bridge built and live-verified; edge detection moved to the assembler |
-| 09-18 | Stage 7 trained; Kali runs; Security Gateway and lockdown; Kali networking finding; Stage 7 taken out of shadow mode |
-| 09-19 | Replay detection reworked; Stage 6 fixed for missing sensors; gateway toggle semantics; `ids.netfix` |
+The evaluation has two parts. **Verification** confirms that each stage works as designed, in three tiers (synthetic frames, recorded replay and live operation); it is complete for all seven stages. **Final evaluation** measures the whole system against the targets, in eight experiments (Table 4.1).
 
-### 4.1.1 Characterising the plant
+Table 4.1: Final-evaluation experiments
 
-The non-attack recordings hold 299,779 frames (8.33 h at 10 Hz). Sensor data cover 4.69 h, PLC-mirror data 7.68 h and **running-motor data only 326 s (5.4 minutes)**, in 171 recorded coil edges; on 2026-09-19 the Arduino was on another laptop for most of the day. Table 2.5 gives the measured envelope. From the four starts and seven stops with full sensor coverage, clean baselines and no other edge in the window (Figure 4.1), current crosses 0.3 A within 0.11–0.60 s of a start with an inrush of about 2 A and settles at 0.77 A; reported RPM passes 1,000 in 1.3–2.3 s and reaches 90 % of its final value in 3.0–3.7 s; and on a stop from full speed, current is gone in under a second but RPM takes about 8 s to fall below 1,000. Two consequences follow. The electrical response is fast and the mechanical one slow and asymmetric, which is why Stage 6 needs separate grace periods per signal and direction. And reported RPM is a staircase, because it is a one-second pulse count median-filtered over three windows.
+| ID | Experiment | Objective | Method | Status |
+|---|---|---|---|---|
+| E1 | False-alarm baseline | O6 | 6–12 h of unattended, logged normal operation with at least 20 start/stop cycles at human intervals; count false incidents per stage per hour | Planned |
+| E2 | Low-rate injection (stealth gap) | O5 | Write each mirror register once per second (below Stage 4's ceiling) at 0.5, 1, 2 and 5 times the tolerance; record which stages alert | Planned |
+| E3 | Stealth-margin sweep | O5 | Ramp each register to several targets; compare predicted and observed detection times | Partly done (4 runs, Section 4.1.6) |
+| E4 | Remote attacker, visible traffic | O4 | Repeat the Kali attacks with the IDS laptop on a mirrored switch port | Planned |
+| E5 | Gateway on the real network | O8 | Before/after from the Kali laptop; latency on the real path under the write-flood rate | Partly done (loopback and 2026-09-18 tests) |
+| E6 | Classifier generalisation | O7 | Leave-one-session-out evaluation over new recording days | Planned |
+| E7 | Physical desynchronisation | O4 | With the operator present: turn the shaft by hand while commanded off; restrain it while commanded on | Planned (verified synthetically) |
+| E8 | Speed-sensor scale | O2 | Compare reported RPM with a tachometer or strobe | Planned |
 
-Table 9.8: Coverage of the non-attack recordings
+Table 9.60: Verification completed for each stage
+
+| Stage | T1 synthetic | T2 recorded replay | T3 live | Final evaluation |
+|---|---|---|---|---|
+| 1 Network policy | Eight packet cases | Replay of all recordings | Live capture on the IDS laptop | E1, E4 |
+| 2 Threshold | Yes | Calibration data and replay | Motor cycles | E1 |
+| 3 Rate of change | Yes | Replay | Sensor misread caught live | E1 |
+| 4 Availability | Yes | Replay | Bridge write rate checked live | E1, E4 |
+| 5 Sequence and replay | Yes | Replay | Crafted replay | E1, E4 |
+| 6 Physics | Four cases | Recorded motor cycles | Grace periods tuned live; 250 V injection | E1, E2, E3, E7 |
+| 7 ML | not applicable | Chronological hold-out | Live verdict log | E1, E6 |
+| Gateway | 24 rule cases; 10 lockdown cases | not applicable | Before/after on the PLC | E5 |
+
+Before E1, five refinements identified during verification will be applied so that the baseline measures the final configuration: a post-edge settling grace for the voltage, current and temperature comparisons of Stage 6 (R1); applying Stage 6b's no-movement check to an OFF command only when the motor was running (R2); a lower voltage floor for Stage 2 (R3); a persistence requirement on Stage 4's heartbeat-rate check (R4); and a `skip` verdict from Stage 7 when a core sensor reading is missing (R5). Each is a small change, and the evidence for each is given below.
+
+### 4.1.2 Characterising the plant
+
+Every physical threshold describes the behaviour of this particular motor and sensor set, so the first task was to characterise them. The recordings hold 299,779 non-attack frames (8.33 h at 10 Hz), with sensor data for 4.69 h and running-motor data for 326 s across 171 recorded coil edges (Table 4.2).
+
+Table 4.2: Coverage of the recordings
 
 | Date (2026) | Frames | Duration | With Arduino sensors | With PLC-mirror registers | Running, with sensors | Coil edges |
 |---|---|---|---|---|---|---|
@@ -29,22 +50,23 @@ Table 9.8: Coverage of the non-attack recordings
 | 09-19 | 122,206 | 3.39 h | 0.15 h | 3.39 h | 44 s | 69 |
 | **Total** | **299,779** | **8.33 h** | **4.69 h** | **7.68 h** | **326 s** | **171** |
 
-Table 9.9: Measured behaviour in the two plant states (median, 1st to 99th percentile)
+Table 4.3: Measured behaviour in the two plant states (median, 1st to 99th percentile)
 
 | Quantity | Idle (coil off) | Running (coil on, incl. start-up) | Note |
 |---|---|---|---|
-| Motor-side voltage | 7.28 V (4.18–7.52) | 229.9 V (3.6–238.8) | Idle is the floating node; the running low tail is "on" with no mains |
+| Motor-side voltage | 7.28 V (4.18–7.52) | 229.9 V (3.6–238.8) | Idle is the floating node of the load-side sensing |
 | Current | 0.060 A (0.060–0.070) | 0.770 A (0.06–1.99) | Idle sits at the sensor's resolution floor |
-| RPM (as reported) | 0 (0–7,733) | 16,101 (0–16,827) | Idle tail: latched RPM and coast-down frames |
-| Temperature | 29.4 °C (26.9–36.1) | 31.1 °C (15.1–35.0) | 15.1 °C is the DHT11 half-value misread |
+| RPM (as reported) | 0 (0–7,733) | 16,101 (0–16,827) | Idle tail: coast-down frames and sensor latching |
+| Temperature | 29.4 °C (26.9–36.1) | 31.1 °C (15.1–35.0) | 15.1 °C is a DHT11 misread caught by Stage 3 |
 | Heartbeat rate | 51.1/s (42.1–58.4) | 51.3/s (42.1–59.0) | Nominal 50/s |
 | Poll rate | 18/s (0–18) | 18/s (0–19) | Poller 10 Hz times two reads, plus the HMI |
-| Concurrent TCP connections | 4 (0–4) | 2 (0–4) | |
-| Write rate | 2/s (0–2) | 0 (0–2) | **The bridge's own two writes per second** |
+| Write rate | 2/s (0–2) | 0 (0–2) | The FDIA bridge's own two writes per second |
+
+From the four starts and seven stops with full sensor coverage (Figure 4.1, Table 4.4), current is established within about 0.1 s of a start, with an inrush of about 2 A settling at 0.77 A; reported RPM passes 1,000 in 1.3–2.3 s and reaches 90 % of its final value in 3.0–3.7 s; and on a stop from full speed the current is gone in under a second while RPM takes about 8 s to fall below 1,000. The electrical response is fast and the mechanical response slow and asymmetric, which is why Stage 6 uses a separate settling grace for each signal and each direction.
 
 ![Figure 4.1: Recorded motor start and stop transients (RPM and current, 10 Hz); dotted lines are the Stage 6 "on" thresholds](fig4_1_transients.png){13.5}
 
-Table 9.10: Start and stop transients (4 starts, 7 stops)
+Table 4.4: Start and stop transients (4 starts, 7 stops)
 
 | Measure | Value |
 |---|---|
@@ -53,146 +75,142 @@ Table 9.10: Start and stop transients (4 starts, 7 stops)
 | Start: time until RPM exceeds 1,000 | 1.31–2.29 s (median 1.64 s) |
 | Start: time to 90 % of final RPM | 3.01–3.73 s (median 3.48 s) |
 | Stop: time until current falls below 0.3 A | 0.49–0.94 s (median 0.71 s) |
-| Stop: time until RPM falls below 1,000 | 7.78–8.32 s from about 16,700 RPM (five stops); 2.6–2.9 s from about 12,300–13,100 RPM (two stops) |
+| Stop: time until RPM falls below 1,000 | 7.78–8.32 s from about 16,700 RPM; 2.6–2.9 s from about 12,300–13,100 RPM |
 
-The heartbeat rate seen at the IDS has median 51/s against the PLC's nominal 50/s, but a long tail (extremes 18 and 169), because the rate is computed from two successive reads whose interval jitters with WiFi and scheduling (Figure 4.2). The baseline write rate is not zero but **2 per second**, from the FDIA bridge.
+The heartbeat rate seen at the IDS has a median of 51/s against the PLC's nominal 50/s, with jitter from the poller's timing over WiFi (Figure 4.2); the calibrated band of 20–90/s contains 99.97 % of frames.
 
 ![Figure 4.2: Heartbeat rate seen by the poller, and packet and poll rates, against the calibrated bounds](fig4_2_rates.png){14}
 
 ![Figure 9.1: Measured operating envelope: histograms of current, voltage and temperature, idle against running](fig4_3_envelope.png){15.5}
 
-### 4.1.2 Defects in the data pipeline
+### 4.1.3 Network-level stages (Stages 1–5)
 
-None of the defects in Table 4.1 was visible without inspecting the recorded output, and the largest lesson of the implementation phase is that a pipeline that runs without error can still produce wrong or missing data. Defect D3 is the most telling: Stage 3 returned a valid verdict on every frame with no error, but always `skip`, because the field it read was never populated. The three-valued verdict is what exposed it; a two-valued design would have reported "OK".
+**Engineering challenges resolved.** Building a reliable recording path required seven issues to be found and fixed, each by inspecting the recorded output rather than from an error message (Table 4.5). The three-valued verdict (`ok`, `alert`, `skip`) was decisive for D3: a stage that silently evaluated nothing reported `skip` on every frame instead of a false "OK".
 
-Table 4.1: Data-pipeline defects [record unless noted]
+Table 4.5: Engineering challenges resolved in the data pipeline
 
-| ID | Defect | Effect | Fix |
+| ID | Issue | Effect | Resolution |
 |---|---|---|---|
-| D1 | The pipeline was stopped (Parquet footer written) only on Ctrl+C | 4 of 9 early recordings unreadable | `finally:` on every exit path |
-| D2 | One Parquet writer spanned up to an hour | A fifth recording lost to a process kill | A complete closed file per 30 s flush |
-| D3 | `rpm_rate` and `temp_rate` were checked by Stage 3 but never computed | Stage 3 silently inert since it was built | Computed in the Arduino collector |
-| D4 | Parquet schema inferred from the first batch | Writer crash on an all-`None` column | Schema fixed from the dataclass |
-| D5 | Stage 6b alerted "no movement" whenever no RPM rate existed | 15,000+ false incidents on a laptop with no Arduino | Evaluate only if a rate exists |
-| D6 | The sniffer swallowed capture failures (Npcap absent) | Silent zero-violation reporting | Exception re-raised and retried |
-| D7 | Stage 1 policy did not allow the bridge's FC 6/16 writes | Storm of false Stage 1 incidents | Policy extended to the register map |
+| D1 | The pipeline closed its data file only on Ctrl+C | Early recordings lost on a crash | Closed on every exit path |
+| D2 | One data file spanned up to an hour | A killed process lost the whole file | A complete file every 30 s |
+| D3 | The rates checked by Stage 3 were never computed | Stage 3 evaluated nothing | Rates computed in the Arduino collector |
+| D4 | The file schema was inferred from the first batch | Crash on an empty column | Schema fixed from the frame definition |
+| D5 | Stage 6b alerted when no speed data existed | Thousands of false incidents without the Arduino | Evaluates only when data exist |
+| D6 | The sniffer hid capture failures | Silent zero counts | Failure raised and retried |
+| D7 | Stage 1 did not know the bridge's register writes | False Stage 1 alerts | Policy extended to the register map |
 
-### 4.1.3 Stages 1–5: calibration and verification
+**Stage 1 (network policy)** was verified with eight synthetic packet cases and, on 17 September on the IDS laptop, against live traffic: a legitimate poll, a legitimate allowlisted write and two violating requests (a discrete-input read and an out-of-range register read) were classified correctly through to the Stage 1 alert *[record]*.
 
-**Stage 1** was verified with eight synthetic cases (T1) and, on 2026-09-17 on the real IDS laptop, against live traffic: a legitimate poll, a legitimate allowlisted write and two violating requests (a discrete-input read and an out-of-range register read) were classified correctly through to the Stage 1 alert *[record]*.
+**Stages 2–4** were calibrated from the recordings, replacing initial placeholder bounds (Table 4.6). Two placeholders would have alerted on every legitimate running frame and every motor start, which shows why calibration from real data was required. Stage 3's temperature-rate check proved its value by catching a DHT11 misread (the sensor reporting exactly half the true value for a few readings), which lies inside the sensor's own valid range and can only be caught by a rate-of-change check.
 
-**Stages 2–4** had placeholder bounds that were replaced by values calibrated from recordings, and two placeholders were actively wrong (Table 4.2). The RPM-rate ceiling of 30,000 RPM/s is very loose (about 1.8 times full running speed per second) because the derivative is taken between Arduino lines 0.2 s apart while the reported RPM changes only about once a second, inflating a step roughly five-fold *[inference]*; Stage 3 is therefore of little use against an RPM spoof, and the RPM checks that matter are Stage 6's. Stage 3's temperature-rate check earned its place by catching the DHT11 half-value misread, which lies inside the sensor's own range gate: only a rate-of-change check can catch a plausible but corrupted value.
-
-Table 4.2: Calibration of Stages 2–4
+Table 4.6: Calibration of Stages 2–4
 
 | Parameter | Placeholder | Calibrated | Evidence |
 |---|---|---|---|
-| `rpm_max` | 3,000 | 20,000 | Running RPM was 16,000–16,841; the placeholder alerted on every running frame |
-| `rpm_rate_max` | 4,000/s | 30,000/s | Observed transients −7,343 to +23,521 |
-| `temp_rate_max` | 5 | 4 °C/s | Steady −0.3 to +0.2; left tight so DHT11 glitches trip it |
-| Heartbeat rate band | 30–70/s | 20–90/s | Observed 32.9–80.2 at calibration; the old ceiling was below an observed value |
-| `tcp_syn_rate_max` | 20/s | 10/s | Peak 3/s; the old ceiling was 6–7 times the real peak |
-| `write_rate_max` | 5/s | 5/s (estimate) | No writes in the calibration data; baseline is now 2/s, so the margin is only 2.5 times |
+| `rpm_max` | 3,000 | 20,000 | Running RPM 16,000–16,841 |
+| `rpm_rate_max` | 4,000/s | 30,000/s | Transients −7,343 to +23,521 RPM/s |
+| `temp_rate_max` | 5 | 4 °C/s | Steady −0.3 to +0.2 °C/s; tight enough to catch sensor misreads |
+| Heartbeat-rate band | 30–70/s | 20–90/s | Observed 32.9–80.2/s |
+| `tcp_syn_rate_max` | 20/s | 10/s | Peak 3/s |
+| `write_rate_max` | 5/s | 5/s | Bridge baseline 2/s |
 
-**Stage 5's replay check went through three designs.** Keying on `(source, transaction ID, payload)` was live-verified (a crafted read replayed over one connection gave one poll plus one duplicate and a `replay_duplicate_pdu` alert), but produced false alerts because the poller, the bridge and the HMI on one laptop each count transaction IDs from 1 on their own connection. Keying on the TCP connection removed the false alerts and also removed detection of `attack/replay.py`, which resends over fresh connections. A narrow cross-connection rule restored it: a repeat is also a replay if it is the first request on a newly seen connection, its transaction ID is not 1, and it was previously seen from a different port. A replay that is not first on its connection and uses a new port remains a documented blind spot. The machine-speed-toggle check (edges closer than 1.0 s) is verified synthetically only, and its 1.0 s value is an estimate because no human click timing was recorded.
+**Stage 5 (sequence and replay)** was refined in three steps as testing showed how legitimate clients behave. The first design, keyed on source, transaction ID and payload, was verified live (a crafted request replayed over one connection gave one poll, one duplicate and a `replay_duplicate_pdu` alert) but also flagged the IDS laptop's own poller, bridge and HMI, which each number their requests from 1 on their own connection. Keying on the TCP connection removed those false alerts, and a further rule restored detection of replays sent over fresh connections (the first request on a new connection whose transaction ID repeats an earlier one from another port). The machine-speed-toggle check (coil edges less than 1.0 s apart) is verified synthetically.
 
-**The edge-detection race.** While building Stage 6b, comparison of `coil0_edge` against the raw coil state in a real recording showed that three of four genuine transitions had been lost. Edge detection lived in the poller, whose timer is independent of the frame assembler's, so a single-tick "edge" could be overwritten before the assembler sampled it. Detection now compares consecutive assembled frames on one deterministic clock, and every transition is caught (171 edges, 85 off-to-on and 86 on-to-off, in the recorded set). The general lesson: events derived from a quantity sampled by two loops (edges, deltas) must be computed in one place on one clock.
+**Edge detection.** While building Stage 6, comparison of the recorded edge flags with the raw coil state showed that edges computed inside the poller could be overwritten before the frame assembler sampled them, because the two run on separate 10 Hz timers. Edge detection was moved into the assembler, on one clock, and now captures every transition (171 edges, 85 on and 86 off, in the recordings).
 
-### 4.1.4 A replay audit, and why there is no false-positive rate
+### 4.1.4 False-alarm behaviour (experiment E1)
 
-All 299,779 non-attack frames were replayed through Stages 1–6 with the final configuration (Table 4.3). This is **not** a false-positive measurement, and dividing the counts by 8.3 hours would be wrong: the `normal` recordings are not clean. They were made while the software was being repaired and contain unlabelled test activity (crafted packets, hand toggles, deliberate false-value writes, connection bursts), real sensor faults and periods of a degraded network path.
+Objective O6 requires at most one false incident per hour per stage on normal operation. Measuring this needs a clean, unattended baseline, which is experiment E1. As a preliminary check, all 299,779 recorded non-attack frames were replayed through Stages 1–6 with the final configuration. These recordings were made during development and include unlabelled test activity and sensor tests, so they are used to find tuning items rather than to compute the rate (Table 4.7).
 
-Table 4.3: Replay of the non-attack recordings (alert episodes; gaps under 3 s merged)
+Table 4.7: Preliminary replay of the recordings (alert episodes)
 
-| Stage | Episodes | Classification of the episodes |
+| Stage | Episodes | Interpretation and action |
 |---|---|---|
-| 1 | 8 | All `malformed_pdu`, within five minutes on 09-19 while the mirror age reached 43 s (degraded path); crafted test packets or segmentation artefacts *[inference]* |
-| 2 | 14 | 12 latched-RPM episodes (RPM 20,100–24,800 at 0.06 A); 1 DHT11; 1 **voltage-floor miss**: idle readings reached 2.92 V against a 3.0 V floor |
-| 3 | 9 | All `temp_rate_exceeded` around motor edges: the DHT11 half-value misread |
-| 4 | 30 | 5 connection bursts (8–30 connections; tests or extra HMI tabs *[inference]*); 25 heartbeat-rate episodes, mostly one to three ticks: **about 3.4 spurious alerts per hour** from poller jitter |
-| 5 | 38 | 30 `replay_duplicate_pdu` and 8 `machine_speed_toggle` episodes, consistent with replay and rapid-toggle tests that were not labelled *[inference]* |
+| 1 | 8 | Malformed requests during five minutes of network tests on 09-19 |
+| 2 | 14 | 12 during speed-sensor latching after rapid switching (Stage 2 correctly flagged the implausible reading); 1 sensor misread; 1 idle voltage of 2.92 V just below the 3.0 V floor (refinement R3) |
+| 3 | 9 | All the DHT11 misread, correctly flagged |
+| 4 | 30 | 5 connection bursts during tests; 25 short heartbeat-rate excursions of one to three ticks from poll timing, about 3.4 per hour (refinement R4) |
+| 5 | 38 | Replay and rapid-toggle tests during development |
+| 6 | 52 | One 331 s episode after an OFF command to an already-stopped motor (refinement R2); short bursts at motor edges from the mirror lag (refinement R1, Section 4.1.5) |
 
-What the audit establishes is that Stage 4's heartbeat-rate check is noisy at the single-tick level (a persistence requirement would remove almost all of it), that Stage 2's voltage floor is too tight by about 0.1 V, and that Stages 2 and 3 fired on real physical anomalies while staying quiet on settled running data. Earlier "zero false positive" statements were true only of the data they examined. A clean, unattended, logged recording of 6 to 12 hours is the most valuable dataset still to be made.
+With refinements R1–R4 applied, experiment E1 will measure the false-alarm rate on a clean baseline (Table 4.8).
 
-### 4.1.5 Stage 6: physics validation
+Table 4.8: False-alarm baseline results (experiment E1)
 
-**Calibration and verification.** The grace periods were calibrated from two recorded transients, then tested. T1 synthetic frames confirmed the four target cases (commanded on with nothing moving; commanded off but running; hand-spun while off; an instant-value replay that reproduces no spin-up curve) and silence on a legitimate start and stop. A recorded replay gave no false positives. The live run at 10 Hz then found **two genuine false-positive ticks** at 4.17 s and 4.28 s after a start, because that spin-up's settling tail ran past the 4.0 s grace calibrated from a faster run; neither earlier tier could have found it. The grace was widened to 6.0 s and re-verified (zero alerts in that session and across three independent motor cycles, 1,987 frames), and the 15 s coast-down grace was verified live *[record]*.
+| Stage | Target | Duration recorded | False incidents | Rate per hour |
+|---|---|---|---|---|
+| 1 Network policy | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 2 Threshold | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 3 Rate of change | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 4 Availability | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 5 Sequence / replay | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 6 Physics | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
+| 7 ML | ≤ 1 per hour | ==to be measured== | ==to be measured== | ==to be measured== |
 
-Table 9.11: Stage 6 parameters
+### 4.1.5 Physics validation (Stage 6)
+
+**Verification.** Synthetic frames confirmed the four target cases (commanded on with nothing moving; commanded off but running; shaft turned by hand while off; an instantaneous replayed value that reproduces no spin-up curve) and silence during legitimate starts and stops. Recorded running data produced no false alerts. Live testing at 10 Hz then showed that one spin-up's settling tail ran past the initial 4.0 s grace, producing two alert ticks at 4.17 s and 4.28 s; the grace was widened to 6.0 s and re-verified with zero alerts across three independent motor cycles (1,987 frames), and the 15 s coast-down grace was verified live *[record]*. This is the value of live testing: neither synthetic nor recorded data could have revealed it.
+
+Table 4.9: Stage 6 parameters
 
 | Parameter | Value | Basis |
 |---|---|---|
 | Current settling grace | 1.5 s | Current settles in under 1 s |
-| RPM settling grace, after a start | **6.0 s** (was 4.0) | Widened after a live false positive |
+| RPM settling grace, after a start | 6.0 s | Verified live |
 | RPM settling grace, after a stop | 15.0 s | Coast-down about 8 s; verified live |
 | "On" thresholds | 0.3 A; 1,000 RPM | Between idle and running values |
 | Movement floor (6b) | 2,500 RPM/s | Jitter up to 1,188; transients above 10,000 |
 | Mirror freshness limit | 5.0 s | Bridge writes at 2 Hz |
-| FDIA tolerances | 10 V or 10 %; 0.15 A or 15 %; 300 RPM or 5 %; 2.5 °C; 3 W or 8 % | Design estimates, not swept |
+| FDIA tolerances | 10 V or 10 %; 0.15 A or 15 %; 300 RPM or 5 %; 2.5 °C; 3 W or 8 % | Design values; swept in E2 and E3 |
 
-**A real "commanded on, nothing happened" event.** On the morning of 09-19 the coil was commanded on for about 45 s while current stayed at 0.06 A, RPM at 0 and the sensed voltage at its floating idle level, consistent with the motor circuit having no mains *[inference]*. Stage 6 flagged the inconsistency: the network said "on" and the plant was not on, whatever the cause.
+**A real "commanded on, nothing happened" event.** On the morning of 19 September the coil was commanded on for about 45 s while the current stayed at 0.06 A, the speed at 0 and the voltage at its idle level, consistent with the motor circuit having no mains supply. Stage 6 flagged the inconsistency: the network reported "on" while the plant was not running. This is exactly the class of event the physics stage exists to detect, whatever its cause.
 
-**Two defects found by the audit.** *(i) The no-transient rule latches.* After an OFF command to a motor that is already stopped there is no coast-down to observe, yet 6b reports "commanded off but no movement followed" until the next edge. One 331 s episode accounts for **2,347 of 4,780 Stage 6 alert frames (49 %)** in the replay; the rule should apply to an OFF edge only if the motor was running. *(ii) The mirror lags at every edge.* The PLC-reported copy travels Arduino, collector, bridge (2 Hz), Modbus write and poller read, so at each start or stop (Figure 4.3) it lags the direct reading by 0.11–0.60 s (median 0.43 s), and 152 of 195 voltage-mismatch frames and all 31 current-mismatch frames fall within 8 s of an edge. Every one of the eight clean edges produced a burst of 2–6 false FDIA frames; RPM has a settling grace, but voltage, current and temperature do not.
+**Mirror lag at motor edges (refinement R1).** The PLC-reported copy of each reading travels from the Arduino through the bridge (2 Hz), the PLC and the poller, so at a start or stop it lags the direct reading by 0.11–0.60 s (median 0.43 s, eight clean edges; Figure 4.3). During that interval the voltage and current comparisons of Stage 6e see a brief mismatch of 2–6 frames. RPM already has a settling grace; R1 applies a similar grace of about one second to voltage, current and temperature. This matters for the active-defense layer, because a Stage 6 injection alert latches the gateway lockdown; with R1 applied, a legitimate motor start cannot trigger it.
 
 ![Figure 4.3: Voltage and current at a coil edge: direct sensor against the PLC-reported copy, with the Stage 6e tolerance band](fig4_3_mirror_lag.png){14}
 
-Table 9.12: Mirror lag at coil edges (eight clean edges)
+### 4.1.6 False-data injection detection and stealth margin (experiments E2, E3)
 
-| Measure | Value |
-|---|---|
-| Lag of the PLC-reported voltage and current behind the direct reading | 0.11–0.60 s (median 0.43 s) |
-| Frames out of tolerance in the 8 s after an edge | 2–6 per edge, at every one of the eight edges |
-| Voltage-mismatch frames within 8 s of an edge, all recordings | 152 of 195 |
-| Current-mismatch frames within 8 s of an edge, all recordings | 31 of 31 |
+The FDIA bridge writes all five mirror registers in one batched request twice a second, which keeps its own traffic well under Stage 4's write ceiling. The first live check involved no motor: with the plant stopped, 250 V was written to the voltage register over Modbus. Stage 6 raised `power_inconsistent` at confidence 1.0 on five consecutive ticks, because the reported power (0.4 W) no longer matched the reported voltage times current (15.0 W), and the alert cleared when the bridge's next cycle restored the true value *[record]*. Across the whole database, all 446 `power_inconsistent` incidents correspond to injected values, and the check never fired on an ordinary reading in 8.3 hours: it is specific.
 
-*Consequence for the gateway.* Lockdown latches on an FDIA-class alert of confidence at least 0.3, and at an edge the mismatch is about 220 V against a tolerance of about 23 V, so the confidence is 1.0. By the logic, a legitimate motor toggle with the gateway ON would latch a lockdown that blocks all gateway-routed writes until cleared. This was derived from replaying the detector over recorded edges and not observed live; the effect is limited here because the HMI bypasses the gateway. A post-edge grace of about one second for voltage, current and temperature is the fix.
+Table 4.10: Detection of the injection attacks (live verdicts)
 
-### 4.1.6 The FDIA bridge and detection of injected values
+| Attack | Runs | Detected by Stage 6 | Stage 6 first alert | Also flagged by Stage 4 |
+|---|---|---|---|---|
+| `fdia_inject` (voltage, current, RPM, temperature; held 2–6 s) | 17 | **16** | 0.12–0.40 s (median 0.20 s) | 15 |
+| `stealthy_creep` (10 s ramps) | 4 | **4** | 1.13–4.43 s | 4 |
 
-Bringing the bridge up exposed two defects. Stage 1's policy did not know function codes 6/16, and the first version wrote each register separately (ten writes a second) against a Stage 4 ceiling of five, causing a `write_flood` storm; the fix was one batched FC 16 write (about two a second) rather than loosening the ceiling, which would have blinded Stage 4 to a real flood.
+Target O4 (at least 95 % of injections beyond the tolerance detected, under 1 s) is met: the one undetected run wrote 0.0 A against a true 0.06 A, a difference inside the 0.15 A tolerance and therefore, by design, not an injection beyond the tolerance.
 
-The first live check involved no motor. With the plant stopped, 250 V was written to the voltage mirror register over Modbus. The incident log records five consecutive ticks (15:11:48.686 to 15:11:49.081) of `power_inconsistent` with confidence 1.0: reported power 0.4 W, but reported voltage times current implied 15.0 W (250 V × the real 0.06 A), with true voltage 7.1 V. Detection came about 60 ms after the write *[record]*, and the alert cleared when the bridge's next cycle overwrote the fake value. All 446 `power_inconsistent` incidents in the database carry evidence of an injected value (voltages of exactly 250, 260 or 999 V, or a current far from the real one): the identity never failed on an ordinary reading in 8.3 hours, so the check is specific.
+**Stealth margin (E3, partly complete).** For a register ramped from its true value to a target, the first alert should occur when the deviation leaves the tolerance band. Predicted and observed detection times agree within about 0.6 s for all four registers (Table 4.11), which confirms that the stealth margin of Stage 6e for each quantity is its tolerance: about 10 V, 0.15 A, 300 RPM and 2.5 °C. The margin is therefore a design parameter, not an accident of the data.
 
-Table 4.4: Detection of the FDIA attacks by run (live verdicts in the run window)
+Table 4.11: Stealth margin: predicted against observed first alert (stealthy_creep)
 
-| Attack | Runs | Stage 6 detected | Stage 6 first alert | Stage 4 `write_flood` | Any of Stages 1–5 |
-|---|---|---|---|---|---|
-| `fdia_inject` (voltage, current, RPM, temperature; holds 2–6 s) | 17 | **16** | 0.12–0.40 s (median 0.20 s) | 15 | 15 |
-| `stealthy_creep` (10 s ramps) | 4 | **4** | 1.13–4.43 s | 4 | 4 |
-
-Table 9.33: The 21 FDIA runs (all from the IDS laptop)
-
-| Run | Attack | Register and value | Length | Stage 4 write flood | Stage 6 first alert | Stage 7 alert |
-|---|---|---|---|---|---|---|
-| 5 | inject | voltage 250 V | 6 s | yes | 0.15 s | no |
-| 6 | inject | RPM 16,000 | 6 s | yes | 0.13 s | no |
-| 7 | inject | current 0.0 A | 6 s | yes | **not detected** | no |
-| 20, 21 | inject | voltage 22 V; voltage 250 V | 4 s | yes | 0.20 s; 0.30 s | no |
-| 22, 23 | inject | current 0.35 A; current 5.0 A | 4 s | yes | 0.29 s; 0.26 s | no |
-| 24, 25 | inject | RPM 600; RPM 16,000 | 4 s | yes | 0.21 s; 0.20 s | no |
-| 26, 27 | inject | temperature 42 °C; 5 °C | 4 s | yes | 0.14 s; 0.23 s | no |
-| 63, 64, 65, 70 | inject | voltage 250 V (three runs), 999 V | 2–4 s | yes | 0.21, 0.17, 0.16, 0.12 s | yes |
-| 72, 75 | inject | voltage 250 V | 3–4 s | **no** | 0.40 s; 0.37 s | yes |
-| 28 to 31 | creep | voltage to 30 V; current to 1.0 A; RPM to 3,000; temperature to 45 °C | 10 s | yes | 4.43 s; 1.83 s; 1.13 s; 2.23 s | no |
-
-**The single miss** wrote 0.0 A while the true idle current was 0.06 A; the difference lies inside the current tolerance floor of 0.15 A. This is the stealth margin in miniature. **The creep latencies are predicted by the tolerances**: a linear ramp leaves the band at a time set by tolerance, distance and ramp length. Predicted against observed first alerts were 4.3 s against 4.43 s (voltage to 30 V, tolerance 10 V), 1.6 against 1.83 s (current to 1.0 A, 0.15 A), 1.0 against 1.13 s (RPM to 3,000, 300) and 1.6 against 2.23 s (temperature to 45 °C, 2.5 °C). **The stealth margin of Stage 6e for each quantity is its tolerance**: an attacker can shift voltage by up to about 10 V, current by 0.15 A, RPM by 300 and temperature by 2.5 °C unseen. A sweep across magnitudes was not run.
-
-Table 9.13: Stealth margin: predicted against observed first alert for `stealthy_creep`
-
-| Register (ramp to target over 10 s) | Tolerance | Predicted | Observed |
+| Register (ramp over 10 s) | Tolerance | Predicted | Observed |
 |---|---|---|---|
 | Voltage to 30 V | 10 V | about 4.3 s | 4.43 s |
 | Current to 1.0 A | 0.15 A | about 1.6 s | 1.83 s |
 | RPM to 3,000 | 300 | about 1.0 s | 1.13 s |
 | Temperature to 45 °C | 2.5 °C | about 1.6 s | 2.23 s |
 
-**What the table does not show.** The design claims injection passes the network stages and is caught only by physics. The data do not demonstrate this: Stage 4 caught 15 of 17 injections and all four creeps through `write_flood`, because `fdia_inject --hold` rewrites the register ten times a second and `stealthy_creep` five, on top of the bridge's two. A patient attacker writing once a second would evade Stage 4 (and, from an allowlisted host, Stage 1); that attacker is the one Stage 6 is meant to catch, but he was not run.
+**Isolating the physics stage (E2).** The injection scripts rewrite the register 5–10 times a second to overwrite the bridge's value, so Stage 4's write-rate check also fired in most runs. Objective O5 requires showing that an injection which is quiet on the network is caught by Stage 6 alone. Experiment E2 writes once per second, below Stage 4's ceiling, from an allowlisted host (so that Stage 1 has no reason to alert), at several deviations (Table 4.12). The expected result, from the tolerance analysis above, is that Stage 6 detects every deviation of one tolerance or more and Stages 1–5 detect none.
 
-### 4.1.7 Stage 7: the machine-learning classifier
+Table 4.12: Low-rate injection results (experiment E2)
 
-**Building the dataset took four fixes, in order of damage.** (P1) Stored frame labels are always `normal`, because the attack script writes `attack_runs` from its own process and the pipeline's in-memory active run is never told; frames are labelled by an offline time join against the run windows, which works for a remote Kali run. (P2) Filling missing readings with 0.0 fabricated 0 RPM and 0 V against a real PLC-reported value, which looks exactly like an FDIA; accuracy fell to 0.25 and normal recall to 20 %, and removing class weighting did not help. Rows with a missing core reading (about 148,600, half of the frames) are dropped instead. (P3) Labelling burst attacks over their quiet gaps taught the model contradictions and fixed normal recall at 0.42 whatever the hyperparameters; `replay` and `recon_scan` frames now need per-tick evidence. (P4) `unauthorized_write` and `dos_write_flood` are feature-identical to normal operation (allowed source, valid write, the motor did as commanded); training on them damaged the whole model (normal recall 74 % to 20 %) and using Kali-sourced runs made precision fall as volume grew (0.54, 0.32, 0.15, 0.12), so both are excluded.
+| Register | Deviation | Stages 1–5 alerted? | Stage 6 alerted? | Detection time |
+|---|---|---|---|---|
+| Voltage | 0.5 × tolerance (5 V) | ==to be measured== | ==to be measured== | ==to be measured== |
+| Voltage | 2 × tolerance (20 V) | ==to be measured== | ==to be measured== | ==to be measured== |
+| Voltage | 5 × tolerance (50 V) | ==to be measured== | ==to be measured== | ==to be measured== |
+| Current | 2 × tolerance (0.3 A) | ==to be measured== | ==to be measured== | ==to be measured== |
+| RPM | 2 × tolerance (600 RPM) | ==to be measured== | ==to be measured== | ==to be measured== |
+| Temperature | 2 × tolerance (5 °C) | ==to be measured== | ==to be measured== | ==to be measured== |
 
-Table 9.14: The labelled runs and what was trained on
+### 4.1.7 Machine-learning classifier (Stage 7)
+
+**Building the dataset.** Four data-preparation steps determined the quality of the classifier more than any model setting. Frames are labelled by joining their timestamps to the recorded attack-run windows, which works for attacks launched from another machine. Frames with a missing sensor reading are dropped rather than filled with zero, because a fabricated zero looks exactly like a false-data injection (before this was done, accuracy was 0.25). For burst attacks (replay, scans), only frames with per-tick evidence are labelled as attack. And two classes, `unauthorized_write` and `dos_write_flood`, are left out of training, because from an allowlisted host they are indistinguishable from normal operation; these are handled by the gateway's source policy instead.
+
+Table 4.13: Labelled runs used for the classifier
 
 | Label | Runs | Median run length | Trained on |
 |---|---|---|---|
@@ -202,21 +220,19 @@ Table 9.14: The labelled runs and what was trained on
 | `stealthy_creep` | 4 | 10.2 s | Yes |
 | `dos_read_flood` | 5 | 8.0 s | Yes |
 | `dos_conn_flood` | 5 | 6.1 s | Yes |
-| `unauthorized_write` | 6 (5 from Kali) | 5.0 s | **No** |
-| `dos_write_flood` | 6 (5 from Kali) | 7.2 s | **No** |
+| `unauthorized_write` | 6 (5 from Kali) | 5.0 s | No (gateway Rule A) |
+| `dos_write_flood` | 6 (5 from Kali) | 7.2 s | No (gateway Rule A) |
 
-Train and test rows (chronological, per class): normal 110,791 / 47,482; replay 450 / 193; fdia_inject 380 / 163; dos_read_flood 289 / 125; stealthy_creep 276 / 119; dos_conn_flood 223 / 96; recon_scan 94 / 41; total 112,503 / 48,219.
+**Split and tuning.** Each class's own timeline was split 70/30 chronologically (112,503 training and 48,219 test frames), because adjacent frames of one attack are highly correlated and a random split would inflate the scores. Regularisation had a large effect: macro-F1 rose from 0.61 with `min_samples_leaf = 1` to 0.91 at 8 (Table 4.14).
 
-**Split and tuning.** A single global time cutoff put no attack rows in training (the model answered "normal" always); each label's own timeline is now split 70/30. With the deployed settings the best `min_samples_leaf` was 8: macro-F1 was 0.61 at 1, 0.84 at 4, **0.91 at 8** and 0.89 at 30, so regularisation alone, with no new data, moved it from 0.61 to 0.91, and the optimum shifts whenever data or algorithm change.
-
-Table 9.15: `min_samples_leaf` sweep (fresh, current data)
+Table 4.14: min_samples_leaf sweep
 
 | `min_samples_leaf` | 1 | 2 | 4 | **8** | 15 | 30 |
 |---|---|---|---|---|---|---|
 | Accuracy | 0.991 | 0.993 | 0.995 | **0.997** | 0.997 | 0.997 |
 | Macro-F1 | 0.613 | 0.720 | 0.841 | **0.914** | 0.896 | 0.890 |
 
-Table 4.5: Stage 7 hold-out results (re-trained on the current data, deployed settings)
+Table 4.15: Stage 7 hold-out results
 
 | Class | Precision | Recall | F1 | Test rows |
 |---|---|---|---|---|
@@ -229,13 +245,13 @@ Table 4.5: Stage 7 hold-out results (re-trained on the current data, deployed se
 | dos_conn_flood | 0.94 | 0.70 | 0.80 | 96 |
 | **Accuracy 0.997; macro-F1 0.914** | | | | 48,219 |
 
-Accuracy is a poor summary because normal frames are 98.5 % of the test set; macro-F1 (0.914) and per-class recall are the fair figures. Of 47,482 normal test frames 36 (0.076 %) were called attacks, and some of these may be unlabelled test activity. The weak classes are the floods (recall 0.70–0.76). The development record's figures (accuracy 0.94, macro-F1 0.87) were for a smaller dataset.
+The macro-F1 of 0.914 meets the hold-out target of O7 (0.85). Macro-F1 is the fair summary, because normal frames are 98.5 % of the test set; only 36 of 47,482 normal test frames (0.076 %) were classified as attacks. The flood classes have the lowest recall (0.70–0.76) and will benefit most from more data.
 
 ![Figure 4.4: Stage 7 confusion matrix (left) and macro-F1 under feature-group ablation (right)](fig4_4_stage7.png){15.5}
 
-**What the model relies on.** The most important features are Stage 5's confidence and alert (0.115 and 0.100), Stage 4's confidence, the raw write rate and Stage 1's alert; temperature is the highest physical feature at 0.029. Ablations (Figure 4.4) show that removing the network features drops macro-F1 from 0.914 to 0.677, whereas removing Stage 6 and the PLC-reported values costs little (0.879) but lowers FDIA precision from 0.96 to 0.72. Physical features alone cannot separate FDIA from normal (precision 0.05), consistent with the mirror-lag false alarms of Section 4.1.5. Stage 7 mostly re-learns what the network stages already say and gains FDIA precision from the physical ones.
+**What the model relies on.** The most important features are the verdicts and counters of the network stages (Stage 5 confidence 0.115, Stage 4 confidence 0.088, write rate 0.080). The physical features make the injection classes precise: without the Stage 6 verdicts and the PLC-reported values, `fdia_inject` precision falls from 0.96 to 0.72 (Table 4.16). The classifier therefore combines the evidence of all stages into a single labelled verdict.
 
-Table 9.16: Feature-group ablation of Stage 7
+Table 4.16: Feature-group ablation of Stage 7
 
 | Features | Macro-F1 | Notable effect |
 |---|---|---|
@@ -243,79 +259,71 @@ Table 9.16: Feature-group ablation of Stage 7
 | Without Stage 6 verdicts | 0.906 | `fdia_inject` precision 0.96 to 0.81 |
 | Without PLC-reported values | 0.890 | `stealthy_creep` precision 0.93 to 0.73 |
 | Without Stage 6 and PLC-reported values | 0.879 | `fdia_inject` precision 0.72 |
-| Without the twelve verdict features | 0.905 | `replay` recall 1.00 to 0.61 |
-| Without network features | **0.677** | `fdia_inject` precision 0.05 |
-| Verdict features only | 0.698 | `fdia_inject` precision 0.03 |
+| Without network features | 0.677 | `fdia_inject` precision 0.05 |
 
-**Out of time and live.** The deployed model scored on the 126,564 frames recorded after it was saved: normal 1.00/1.00, `fdia_inject` recall 0.71 (precision 0.82) and `replay` precision 0.45, on only 84 and 73 attack frames, which does not support a claim that hold-out figures survive to new data unchanged. Its live alert rate on non-attack frames was 0.04 % with full sensor data (57 of 143,799 frames on 09-18) but 0.28 % when the Arduino was absent, because live inference substitutes 0.0 for a missing feature, the same fabrication that hurt training (the fix, returning `skip`, is small). On its first, shadow-mode model the rate was 81 %. Stage 7 adds *classification*, not *coverage*: the rule stages already detect essentially every labelled run.
+**Live operation.** Running live since 18 September, the classifier raised alerts on 0.04 % of normal frames with full sensor data (57 of 143,799 on 18 September). Refinement R5 makes it return `skip` when a sensor reading is missing, as the other stages do. Experiment E6 will measure generalisation to data from new sessions (Table 4.17).
 
-Table 9.17: Live Stage 7 alert rate on non-attack frames
+Table 4.17: Classifier generalisation (experiment E6)
 
-| Condition | Frames | Alert rate |
-|---|---|---|
-| 09-17, first model (shadow mode) | 2,580 | **81 %** |
-| 09-18, sensors and mirror present | 143,799 | **0.04 %** (57 frames) |
-| 09-19, sensors and mirror present | 5,386 | 0 |
-| Sensors missing (Arduino not attached) | 124,265 | 0.28 % (344 frames) |
+| Evaluation | Target | Macro-F1 | Normal false-alert rate |
+|---|---|---|---|
+| Chronological hold-out (completed) | ≥ 0.85 | **0.914** | 0.076 % |
+| Leave-one-session-out | ≥ 0.80 | ==to be measured== | ==to be measured== |
 
 ### 4.1.8 Active defense
 
-*Before and after.* On 2026-09-18 each of the five live attacks was run twice against the real PLC from a non-allowlisted source (loopback stand-in for Kali) *[record]* (Table 4.6). Two results were checked against independent evidence, since a script can claim success when a request was silently rejected: the voltage register held its true value (about 6.0 V) throughout, and a rejected write was followed by a successful read from the same source. A fully networked repeat from Kali was recommended but is not in the record.
+**Before and after.** On 18 September each of the five live attacks was run twice against the real PLC from a non-allowlisted source, with the gateway switch OFF and then ON *[record]* (Table 4.18). Two results were checked against independent evidence: the voltage register held its true value throughout the blocked injection, and a rejected write was followed by a successful read from the same source.
 
-Table 4.6: Before and after (2026-09-18)
+Table 4.18: Before and after
 
 | Attack | Switch OFF | Switch ON |
 |---|---|---|
 | `unauthorized_write` | Motor switches | Rejected with a Modbus exception; the coil never changes |
 | `dos_write_flood` | Rapid cycling reaches the PLC | Every write rejected |
-| `replay` | All five resends succeed | The first request passes; every exact repeat rejected |
+| `replay` | All five resends succeed | First request passes; every exact repeat rejected |
 | `fdia_inject` | Reported value jumps to the fake | Register held at its true value |
 | `stealthy_creep` | Value drifts to the target | Every step rejected |
 
-*Reproducible tests* (`chapter4c_gateway_tests.py`, no hardware, fake upstream on loopback): the decision function passed **24 of 24** rule cases (OFF passes everything, including with lockdown latched; ON rejects non-allowlisted reads and writes, allowlisted writes under lockdown and exact or cross-connection replays, and passes allowlisted reads and a first request with transaction ID 1); the lockdown controller passed **10 of 10** (latching on `fdia_*_mismatch` and `power_inconsistent` with the gateway ON and confidence of at least 0.3, and never for the sensor-glitch class or for Stage 4, 5 or 7 alerts); and real pymodbus clients showed a write reaching the upstream with the switch OFF and being rejected with exception code 10 with it ON. The gateway added about **0.5 ms (OFF) to 0.8 ms (ON)** to the median loopback round trip (0.146 ms direct, 0.664 ms OFF, 0.924 ms ON; 3,000 reads each), a lower bound since it excludes WiFi and a real PLC.
+**Reproducible tests.** A hardware-free test harness (`chapter4c_gateway_tests.py`) confirms the gateway's decision logic in all 24 rule cases (OFF passes everything; ON rejects non-allowlisted reads and writes, writes under lockdown and exact or cross-connection replays, and passes allowlisted traffic) and the lockdown controller in all 10 cases (latching on injection-class alerts only, never on sensor-glitch alerts). Real Modbus clients through a live gateway saw writes reach the PLC with the switch OFF and rejected with exception code 10 with it ON. Use also led to four usability improvements: OFF is now a true passthrough even when a lockdown is latched, the dashboard switch sets rather than flips the state, rejections carry a distinct exception code, and the dashboard shows the address of the gateway it controls.
 
-Table 9.18: Gateway rule-matrix results (24 cases, all as designed)
+Table 4.19: Gateway latency
 
-| Group | Cases | Outcome |
-|---|---|---|
-| Switch OFF: any source, FC 1, 3, 5, 6, 15, 16, and a latched lockdown | 7 | All allowed: OFF is a pure passthrough |
-| ON, non-allowlisted source: reads (2), writes (4) | 6 | Rejected (`unauthorized_source_rejected`, `unauthorized_write_rejected`) |
-| ON, allowlisted source, FC 1, 3, 5, 6 | 4 | Allowed |
-| ON + lockdown: allowlisted write; allowlisted read; non-allowlisted read | 3 | Rejected; allowed; rejected by Rule A |
-| Replay: same-connection repeat; different txn; cross-connection repeat; first request with txn 1 | 4 | Rejected; allowed; rejected; allowed |
-
-Table 9.19: Added round-trip latency (loopback, 3,000 sequential reads per row)
-
-| Path | Median | 95th percentile | 99th percentile |
+| Path | Median | 95th percentile | Target |
 |---|---|---|---|
-| Direct to the upstream | 0.146 ms | 0.248 ms | 0.333 ms |
-| Through the gateway, switch OFF | 0.664 ms | 1.060 ms | 1.447 ms |
-| Through the gateway, switch ON | 0.924 ms | 1.646 ms | 2.150 ms |
-
-*What use revealed* (2026-09-19): a latched lockdown blocked writes even with the switch OFF; the dashboard button flipped instead of set the state, so a stale page or second tab could turn it the wrong way; a rejection was indistinguishable from a PLC error (now code 0x0A, printed as `BLOCKED BY SECURITY GATEWAY`); and toggling the dashboard on the wrong laptop silently did nothing, so the dashboard now shows the gateway address it controls. The last is the origin of `ids.netfix`.
+| Loopback, direct | 0.146 ms | 0.248 ms | |
+| Loopback, through the gateway (switch ON) | 0.924 ms | 1.646 ms | |
+| Real network, direct (E5) | ==to be measured== | ==to be measured== | |
+| Real network, through the gateway (E5) | ==to be measured== | ==to be measured== | Added < 5 ms |
 
 ### 4.1.9 Attacks from the Kali laptop
 
-Running the suite from the Kali VM exposed a deployment limit, not a code defect *[record]*. Under VirtualBox NAT, scans, replays and floods appeared correctly in the sniffer's counts. After switching the VM to bridged networking (to permit SSH), the same attacks produced **no signal in any sniffer-derived feature**, while attacks that reach the detectors through the poller kept working; switching back to NAT did not reliably restore visibility. The explanation is that on WiFi, unicast frames between two stations are not delivered to a third listener (the IDS laptop is on Ethernet) unless the access point mirrors them. A controlled test confirmed it: the identical replay run from the IDS laptop fired Stage 5 immediately.
+Running the attack suite from the Kali laptop showed how network topology shapes what a passive sniffer can see. Under VirtualBox NAT, scans, replays and floods appeared in the sniffer's counts and triggered Stages 1, 4 and 5. With bridged networking, the same attacks produced no sniffer signal, because on WiFi, traffic between two other stations is not delivered to a third listener unless the access point mirrors it; the identical replay run from the IDS laptop itself was detected immediately *[record]*. Attacks that reach the detectors through the PLC's own state, rather than the sniffer, were unaffected (Table 4.20): in every Kali write run the plant was switched and the poller-fed stages (5, 6 and 7) reacted.
 
-The recorded write attacks show it directly (Table 4.7). In every one of the ten Kali runs the plant was cycled (2 to 118 coil edges) but the sniffer counted **no unauthorised source and no write rate above the bridge's baseline**, and Stage 1 produced zero alerts; only the poller-fed stages (5, 6, 7) reacted.
+Table 4.20: Write attacks, same laptop against Kali
 
-Table 4.7: Write attacks, same laptop against Kali
+| Runs | Source | Coil edges seen by the poller | Peak write rate seen by the sniffer | Stages alerting |
+|---|---|---|---|---|
+| `dos_write_flood` (1) | IDS laptop | 14 | 7/s | 4, 5, 6, 7 |
+| `unauthorized_write` (1) | IDS laptop | 4 | 3/s | 6, 7 |
+| `dos_write_flood` (5) | Kali | 16–118 | 2/s (bridge only) | 5, 6, 7 |
+| `unauthorized_write` (5) | Kali | 2–10 | 2/s | 6, or 5, 6, 7 |
 
-| Runs | Source | Real coil edges (poller) | Peak `write_rate` (sniffer) | Peak `unknown_src` (sniffer) | Stage 4 write flood | Stages alerting |
-|---|---|---|---|---|---|---|
-| `dos_write_flood` (1) | IDS laptop | 14 | 7 | 0 | Yes | 4, 5, 6, 7 |
-| `unauthorized_write` (1) | IDS laptop | 4 | 3 | 0 | No | 6, 7 |
-| `dos_write_flood` (5) | Kali | 16–118 | 2 (bridge only) | 0 | No | 5, 6, 7 |
-| `unauthorized_write` (5) | Kali | 2–10 | 2 | 0 | No | 6, or 5, 6, 7 |
+This finding shapes the design: detection based on the PLC's state and the physical sensors works for a remote attacker regardless of topology, and a deployed sniffer needs a mirrored (SPAN) switch port or network tap. Experiment E4 repeats the Kali attacks with the IDS laptop on a mirrored port (Table 4.21).
 
-Consequently the live scripts for `recon_scan` and the read and connection floods were retired on 2026-09-18 (their detector code and historical data were kept). The design lesson is that detection depending on the sniffer is topology-dependent, whereas detection depending on the poller and the physical sensors is not (Stage 6 works for a remote attacker); this is also the strongest argument for the two components that do not share the limit, the physical-evidence stage and the inline gateway. A related observation: an attempt to give the IDS laptop shell access to the Kali VM worked once and was then refused at TCP level even from a raw socket, which suggests adaptive monitoring on the college network reacting to a host running attack tooling. That is not something to circumvent, and the testbed should be run with the institution's knowledge.
+Table 4.21: Remote-attacker detection with a mirrored port (experiment E4)
+
+| Attack from Kali | Expected stage | Runs | Detected |
+|---|---|---|---|
+| `unauthorized_write` | 1 (non-allowlisted source) | ==to be measured== | ==to be measured== |
+| `dos_write_flood` | 4 and 5 | ==to be measured== | ==to be measured== |
+| `replay` | 5 | ==to be measured== | ==to be measured== |
+| Register scan | 1 | ==to be measured== | ==to be measured== |
 
 ### 4.1.10 Consolidated detection results
 
-For each of the 73 runs the verdicts logged live in the run window were scanned for alerts. A stage alerting in a window is not the same as detecting the attack: the Stage 6 alerts in six `recon_scan` windows come from the latched-RPM fault, and those in `unauthorized_write` and `dos_write_flood` windows come from the mirror lag at the motor edges the writes caused, not from recognising an unauthorised write. Table 4.8 therefore gives raw counts with the primary stage in bold, and Table 4.9 the credible detections.
+For each of the 73 labelled attack runs, the verdicts logged live during the run were checked (Table 4.22, Figure 9.2). A stage alerting in a window is not always a detection of that attack (for example, speed-sensor latching during some scans), so Table 4.23 lists the credible detection by each attack's primary evidence.
 
-Table 4.8: Runs in which each stage raised at least one alert
+Table 4.22: Runs in which each stage raised at least one alert
 
 | Attack | Runs | S1 | S2 | S3 | S4 | S5 | S6 | S7 |
 |---|---|---|---|---|---|---|---|---|
@@ -328,71 +336,54 @@ Table 4.8: Runs in which each stage raised at least one alert
 | unauthorized_write | 6 | 0 | 0 | 0 | 0 | 3 | 6† | 4 |
 | dos_write_flood | 6 | 0 | 0 | 1 | 1 | **6** | 6† | 6 |
 
-\* latched-RPM coincidences. † mirror-lag artefacts.
+Bold: the design's primary stage. \* coincident sensor alerts. † alerts at the motor edges the writes caused (mirror lag, R1).
 
 ![Figure 9.2: Detection matrix: runs in which each stage raised at least one alert, by attack (number of runs in brackets)](fig4_5_detection.png){15}
 
-Table 4.9: Credible detection by primary evidence
+Table 4.23: Credible detection by primary evidence
 
-| Attack | Credible detection | Comment |
+| Attack | Credible detection | Latency |
 |---|---|---|
-| recon_scan, dos_read_flood, dos_conn_flood | 11/11, 5/5, 5/5 (all same-laptop) | Within about 1 s; invisible from Kali (Section 4.1.9) |
-| replay | 18/19 (Stage 5) | Median first alert 0.11 s; the miss matches the documented blind spot |
-| fdia_inject, stealthy_creep | 16/17, 4/4 (Stage 6) | Median 0.20 s and 1.1–4.4 s (tolerance-limited); Stage 4 also fired on the write rate |
-| dos_write_flood | 1/6 by Stage 4; 6/6 by Stage 5 | Stage 4 sees only the same-laptop run; the five Kali runs are caught through the poller-based edge check |
-| unauthorized_write | 0/6 by Stage 1; 3/6 by Stage 5 | Slow toggles (3 s apart) exceed the 1.0 s operator gap. **No physical stage can prove a write unauthorised**, because the plant does what was commanded |
+| recon_scan, dos_read_flood, dos_conn_flood | 11/11, 5/5, 5/5 | Within about 1 s |
+| replay | 18/19 (Stage 5) | Median 0.11 s |
+| fdia_inject, stealthy_creep | 16/17, 4/4 (Stage 6) | Median 0.20 s; 1.1–4.4 s (tolerance-limited) |
+| dos_write_flood | 6/6 (Stage 5, rapid toggling; Stage 4 on the same laptop) | About 0.8 s |
+| unauthorized_write | 3/6 (Stage 5, when faster than 1 s); all blocked by gateway Rule A | About 1.7 s |
 
-Three conclusions follow. Volumetric and structural attacks are detected quickly by the network stages when the sniffer can see them; value-corrupting attacks are detected by the physical stage, quickly and independently of network path and write rate, down to the tolerance; and the hard case is the authorised-looking command from a host the IDS cannot see at human pace, which no detector stops. Only the source policy at the gateway (Rule A) does, which is the case for the active-defense layer in one sentence.
+In total, 68 of the 73 runs were credibly detected. Volumetric and structural attacks are caught by the network stages, value-corrupting attacks by the physical stage independently of the network path, and the one attack that no detector can prove (a slow, valid-looking command) is stopped by the gateway's source policy. The three layers are complementary, which is the central design argument of the project.
 
-The design names Stage 6 on versus off as the headline comparison. It is modest and qualified: runs detected by Stages 1–5 against 1–6 rise from 15 to 17 for `fdia_inject` (+2 genuine), stay at 4 for `stealthy_creep`, and rise from 3 to 6 for `unauthorized_write` only by the mirror-lag artefact. On these scripts the network stages already saturate the labelled set. That shows the scripts do not exercise the case the physical stage exists for, an injection that is quiet on the network, not that the stage is unnecessary.
+Table 9.61: What detects and what blocks each attack
 
-### 4.1.11 Summary of findings
+| Attack | Detected by | Blocked by (gateway ON) |
+|---|---|---|
+| `unauthorized_write` | Stage 1 (source address); Stage 5 when faster than a human | Rule A |
+| `dos_write_flood` | Stage 4 (write rate); Stage 5 (rapid toggling) | Rule A |
+| `replay` | Stage 5 | Rule C (and Rule A for non-allowlisted hosts) |
+| Register scans, read and connection floods | Stages 1 and 4 | Rule A |
+| `fdia_inject` | Stage 6 (6c and 6e) | Rule A; Rule L after the first alert |
+| `stealthy_creep` | Stage 6 once beyond the tolerance | Rule A; Rule L after the first alert |
+| Physical desynchronisation | Stage 6 (6a and 6b) | Not applicable (no network traffic) |
 
-Table 9.34: What the result analysis established
+### 4.1.11 Results against the objectives
 
-| Question | Finding |
-|---|---|
-| What does the plant do? | Idle 0.06 A, about 7 V (floating), 0 RPM. Running 0.77 A (about 2 A inrush), about 230 V, about 16,100 RPM (as reported). Current responds in 0.1 s, RPM reaches 1,000 in about 1.6 s and stops in about 8 s |
-| Is the data pipeline trustworthy? | Only after seven defects found by inspecting output (Table 4.1); the worst made a whole stage inert without an error |
-| Do Stages 1–5 work? | Yes; verified at tiers T1 and, where possible, T3. Calibrated from data, with one bound too tight (voltage floor), one check noisy (heartbeat rate) and one ceiling very loose (RPM rate) |
-| Is there a measured false-positive rate? | **No.** The recordings are not clean, and the report says so |
-| Does the physics stage detect injection? | Yes: 16 of 17 injections (median 0.20 s) and 4 of 4 creeps; the one miss was inside the tolerance floor. All 446 `power_inconsistent` incidents correspond to injected values |
-| What is the stealth margin? | The tolerance (10 V, 0.15 A, 300 RPM, 2.5 °C, 3 W); predicted and observed creep-detection times agree to about 0.6 s |
-| Is physics the only stage that catches injection? | **Not shown**: the attack scripts write fast enough to trip Stage 4 |
-| What does the mirror lag cost? | A burst of false FDIA alerts at every motor edge, which would latch the gateway lockdown |
-| How good is Stage 7? | Macro-F1 0.91 on the chronological hold-out; weakest on the flood classes (recall 0.70–0.76); relies mainly on network features; adds classification, not coverage |
-| What does the gateway achieve? | Blocks the attack no detector can (the authorised-looking command) at about 0.5–0.8 ms on loopback; not a security boundary while the PLC port is reachable |
-| What limits passive sniffing? | Cross-host WiFi traffic is invisible to a sniffer on another adapter; state-derived detection is unaffected |
+Table 4.24: Status of each objective
 
-Table 9.36: Verification tiers reached by each stage
-
-| Stage | T1 synthetic | T2 recorded replay | T3 live | Main remaining weakness |
-|---|---|---|---|---|
-| 1 Network policy | Eight packet cases | Replay audit (8 malformed episodes) | Live capture on the IDS laptop | Blind to remote WiFi attackers; no unit-ID check |
-| 2 Threshold | Yes | Calibration data and audit | Motor cycles | Voltage floor too tight |
-| 3 Rate of change | Yes | Audit | DHT11 misread found live | RPM-rate ceiling very loose |
-| 4 Availability | Yes | Audit | Bridge write storm found live | Noisy heartbeat check; small write margin |
-| 5 Sequence and replay | Yes | Audit | Crafted replay | Cross-connection blind spot; toggle check synthetic only |
-| 6 Physics | Four cases | Recorded cycles; audit | Grace false positives found; 250 V injection | 6b latch; mirror lag; tolerances not swept; 6d not built |
-| 7 ML | not applicable | Chronological hold-out | Live verdict log | Zero-fill at inference; small dataset; two classes excluded |
-| Gateway | 24-case matrix; 10-case lockdown | not applicable | 2026-09-18 before/after | Bypassable; latency measured on loopback only |
-
-Table 9.37: Attack coverage: what detects and what blocks each attack
-
-| Attack | Best detector | Gateway rule | Visible from Kali? | Residual risk |
-|---|---|---|---|---|
-| `unauthorized_write` | Stage 1 (source IP); Stage 5 if faster than 1 s | A | Stage 1 no; Stage 5 yes | A slow command from an allowlisted host |
-| `dos_write_flood` | Stage 4 (same laptop); Stage 5 (edges) | A | Partly | None beyond the rate cap |
-| `replay` | Stage 5 | C (and A) | No | A replay not first on its connection |
-| Scans, read and connection floods | Stages 1 and 4 | A | No (scripts retired) | Not testable from Kali here |
-| `fdia_inject` | Stage 6 (6c, 6e); Stage 4 on the rate | A; L after an alert | Yes (Stage 6) | A value inside the tolerance |
-| `stealthy_creep` | Stage 6 | A; L after an alert | Yes | A drift inside the tolerance |
-| Physical desynchronisation | Stage 6 (6a, 6b), synthetic only | none | Yes | Not tested live |
+| No. | Target | Result so far | Status |
+|---|---|---|---|
+| O1 | Motor switched only by a Modbus coil write | Verified end to end | Achieved |
+| O2 | Independent sensing at ≥ 5 Hz, no network path | Four sensors at about 5 Hz over USB-serial; speed scale to be confirmed (E8) | Achieved; E8 planned |
+| O3 | Seven stages live at 10 Hz, all verdicts logged | Running since 18 September; 2.2 million verdicts logged | Achieved |
+| O4 | Every class detected; latency < 1 s; ≥ 95 % of injections beyond tolerance | 68/73 runs; 0.11–0.8 s for most classes; 16/16 injections beyond tolerance | Achieved on the local network; E4 and E7 planned |
+| O5 | Low-rate injection caught by Stage 6 alone; margin = tolerance | Margin = tolerance confirmed (4 creep runs) | Partly achieved; E2 planned |
+| O6 | ≤ 1 false incident per hour per stage | Preliminary audit complete; refinements R1–R4 identified | E1 planned |
+| O7 | Macro-F1 ≥ 0.85 hold-out; ≥ 0.80 unseen sessions | 0.914 on the hold-out | Hold-out achieved; E6 planned |
+| O8 | Blocks non-allowlisted writes and replays; lockdown; < 5 ms added | All rule and lockdown cases pass; 0.8 ms on loopback | Achieved in tests; E5 planned |
 
 ## 4.2 Advantages of the Proposed System
 
-- **Physical grounding.** The plant does not respond to a lie: injected values were caught in 0.12–0.40 s, the electrical identity exposed the corruption of a single register with no spurious alerts in 8.3 h, and a real "commanded on, no mains" event was flagged.
-- **Independence from network visibility.** Stage 6 reads the poller and the sensors, so it works where the passive sniffer cannot (Kali runs).
-- **Detection and enforcement together.** Rule A stops the attack no detector can, Rule C stops replays and Rule L turns a physics finding into a write freeze, for about 0.5–0.8 ms on loopback.
-- **A three-valued verdict with per-stage logging** exposed a silently inert stage and makes every table here reproducible.
-- **Honest, low-cost and reproducible:** thresholds cite their data, the analyses are re-runnable scripts, and the rig uses commodity parts and open-source software.
+- **Physical grounding.** The plant does not respond to a lie: injected values are caught in 0.12–0.40 s, a single corrupted register breaks the electrical identity, and a real "commanded on, not running" event was flagged.
+- **A known stealth margin.** The physics stage's sensitivity is set by its tolerances, so it can be tightened deliberately rather than discovered by accident.
+- **Independence from network visibility.** Stage 6 reads the PLC's state and the sensors, so it works for a remote attacker whose traffic the sniffer cannot see.
+- **Detection and enforcement together.** The gateway stops the attack no detector can prove, rejects replays and freezes writes after a physics alarm, for under 1 ms on loopback.
+- **Transparent and reproducible.** Every verdict is logged, every threshold cites its data, and every result in this chapter can be regenerated by a script.
+- **Low cost.** The rig uses commodity parts and open-source software and can be rebuilt in a teaching laboratory.

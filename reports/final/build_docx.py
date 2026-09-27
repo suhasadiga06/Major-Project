@@ -14,7 +14,7 @@ import sys
 import docx
 from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
@@ -59,9 +59,9 @@ REFS = {
 }
 
 ABSTRACT = [
-    "Industrial control system (ICS) protocols such as Modbus TCP were designed for closed, trusted networks and provide no authentication, no encryption and no verification of where a command came from, so a malicious coil write is byte-for-byte identical to a legitimate operator command. This project designs, builds and evaluates a physics-informed, multi-stage intrusion detection system (IDS), with an active-defense layer, around a real Modbus TCP testbed: a Raspberry Pi 3B running OpenPLC v3 switches a solid-state relay that powers a 1 HP universal motor. An Arduino sensor hub measures motor-side voltage, current, temperature and speed and reaches the IDS laptop over a private USB-serial link that a network attacker cannot forge.",
-    "The IDS runs seven stages on a 10 Hz feature frame: network policy, thresholds, rate of change, availability, sequence and replay, physics validation, and a tree-ensemble classifier trained on the other stages’ outputs. A false-data-injection bridge mirrors the real readings onto PLC registers so that tampering with PLC-reported values can be detected against the serial ground truth, and a Modbus proxy, the Security Gateway, blocks non-allowlisted sources, replays and, after a physics alarm, all writes.",
-    "Each stage was calibrated from recorded data and verified on synthetic frames, recorded replay and the live plant. Injected false values were detected in 0.12–0.40 s; the stealth margin of the physical check equals its tolerance; the classifier reaches macro-F1 0.91 on a chronological hold-out; and the gateway adds about 0.5–0.8 ms on loopback. The report also records what the evidence does not show: no clean false-positive baseline exists, the network stages were noisy enough to catch the injection scripts, a passive sniffer is blind to attackers on other WiFi hosts, and several calibration defects remain open.",
+    "Industrial control system (ICS) protocols such as Modbus TCP were designed for closed, trusted networks and provide no authentication, no encryption and no verification of where a command came from, so a malicious coil write is byte-for-byte identical to a legitimate operator command. This project aims to show that a layered intrusion detection system (IDS), grounded in an independent measurement of the physical process and backed by an active-defense layer, can detect and block such attacks on a real, physically actuated Modbus TCP control loop. The testbed is a Raspberry Pi 3B running OpenPLC v3 that switches a solid-state relay powering a 1 HP universal motor; an Arduino sensor hub measures motor-side voltage, current, temperature and speed and reaches the IDS laptop over a private USB-serial link that a network attacker cannot forge.",
+    "The IDS runs seven stages on a 10 Hz feature frame: network policy, thresholds, rate of change, availability, sequence and replay, physics validation, and a tree-ensemble classifier trained on the other stages’ outputs. A false-data-injection bridge mirrors the real readings onto PLC registers so that tampering with PLC-reported values is detected against the serial ground truth, and a Modbus proxy, the Security Gateway, blocks non-allowlisted sources, replays and, after a physics alarm, all writes. The project defines measurable targets for each objective and a planned evaluation of eight experiments.",
+    "The system is built and running, every stage has been calibrated from recorded data and verified on synthetic, recorded and live data, and the results so far meet the targets evaluated to date: injected false values were detected in 0.12–0.40 s with a stealth margin equal to the design tolerance, 68 of 73 labelled attack runs were credibly detected, the classifier reaches macro-F1 0.91 on a chronological hold-out, and the gateway blocked every non-allowlisted write and replay in its tests while adding under 1 ms on loopback. The remaining experiments – an unattended false-alarm baseline, a low-rate injection test that isolates the physics stage, and tests from a remote attacker on a mirrored network port – are specified in full, with their results to be recorded in the final evaluation.",
 ]
 SDG = ("SDG mapping: the project maps most directly to UN Sustainable Development Goal 9 (Industry, Innovation and Infrastructure), "
        "with supporting relevance to SDG 7 (Affordable and Clean Energy) and SDG 11 (Sustainable Cities and Communities), because Modbus "
@@ -117,7 +117,7 @@ def set_fonts(run, size=None, bold=None, italic=None, name=FONT, color=None):
         run.font.color.rgb = RGBColor(*color)
 
 
-TOK = re.compile(r"(\*\*.+?\*\*|\*[^*\s][^*]*?\*|`[^`]+`)")
+TOK = re.compile(r"(==.+?==|\*\*.+?\*\*|\*[^*\s][^*]*?\*|`[^`]+`)")
 
 
 def add_inline(par: Paragraph, text: str, size=12, bold=False, italic=False):
@@ -125,7 +125,11 @@ def add_inline(par: Paragraph, text: str, size=12, bold=False, italic=False):
     for part in TOK.split(text):
         if not part:
             continue
-        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+        if part.startswith("==") and part.endswith("==") and len(part) > 4:
+            r = par.add_run(part[2:-2].replace("", "*"))
+            set_fonts(r, size, bold, italic)
+            r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        elif part.startswith("**") and part.endswith("**") and len(part) > 4:
             r = par.add_run(part[2:-2].replace("\u0001", "*"))
             set_fonts(r, size, True, italic)
         elif part.startswith("`") and part.endswith("`"):

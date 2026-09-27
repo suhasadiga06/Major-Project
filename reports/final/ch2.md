@@ -90,4 +90,4 @@ Table 2.5: Measured operating envelope (recorded data)
 | Spin-up | Current above 0.3 A in 0.1 s | RPM above 1,000 in 1.3–2.3 s; 90 % of final speed in 3.0–3.7 s |
 | Coast-down | Current below 0.3 A in under 1 s | RPM below 1,000 in about 8 s from full speed |
 
-Detection thresholds are built around these no-load values, not nameplate full-load ratings, because no mechanical load can be applied in the rig.
+Detection thresholds are built around these no-load values, not nameplate full-load ratings, because no mechanical load can be applied in the rig. The performance targets the system is evaluated against are those of Table 9.50 (Chapter 1).

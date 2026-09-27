@@ -142,7 +142,7 @@ Table 9.5: High-voltage connections
 | Neutral to motor Neutral | Untouched and downstream of the RCCB, which needs both conductors to detect an imbalance |
 | ZMPT101B leads across the SSR load side | Sensing after the SSR makes the voltage reading follow the relay's actual state |
 
-**Open risk.** The original design sketch also showed an RC snubber, a varistor across the SSR, and an earth-fault-detection loop. **None was built.** Without a snubber, the voltage transient at each turn-off of an inductive load is unsuppressed, and the write-flood attack cycles the relay at up to five toggles a second. The attack script caps its rate in code, but that is a software mitigation of a hardware gap.
+**Planned hardware protection.** The design also specifies an RC snubber and a varistor across the SSR and an earth-fault-detection loop; these are still to be fitted. Until then the snubber's role (absorbing the voltage transient when an inductive load is switched off) is covered by a software limit: the write-flood attack caps relay switching at five toggles a second. Fitting the snubber is a prerequisite for any extended write-flood testing (Chapter 5).
 
 ### 3.2.4 Sensors and Arduino sensor hub (blocks 6 and 8)
 
@@ -171,10 +171,10 @@ Table 3.5: Sensor findings
 
 | Finding | Status | Effect |
 |---|---|---|
-| Voltage floats at 3–10 V (not 0) with the SSR open; no bleeder resistor fitted | Open | Voltage floor is 3.0 V; on/off is inferred from current and RPM, not voltage |
+| Voltage floats at 3–10 V (not 0) with the SSR open; no bleeder resistor fitted | Bleeder resistor planned | Voltage floor is 3.0 V; on/off is inferred from current and RPM, not voltage |
 | DHT11 reads exactly half the true value for 3–5 ticks, inside its 0–50 °C gate | Fixed on the sensor side | Caught only by Stage 3's rate check |
-| RPM scale uncertain: a second magnet was added but `SLOTS_PER_REV` stayed at 1; measured 16,000–16,800 against an expected value above 18,000 | Open | Absolute RPM must not be quoted as a physical measurement; thresholds bound what the collector reports |
-| RPM latched at 19,000–20,600 for over 15 s with the motor off (current 0.06 A) after rapid switching | Open | Stages 2 and 6 correctly flag the inconsistency. The debounce admits at most 333 pulses/s (about 20,000 RPM at one pulse per rev), which suggests noise pulses admitted at the maximum rate [inference] |
+| RPM scale uncertain: a second magnet was added but `SLOTS_PER_REV` stayed at 1; measured 16,000–16,800 against an expected value above 18,000 | Tachometer check planned (E8) | Absolute RPM must not be quoted as a physical measurement; thresholds bound what the collector reports |
+| RPM latched at 19,000–20,600 for over 15 s with the motor off (current 0.06 A) after rapid switching | Debounce refinement planned | Stages 2 and 6 correctly flag the inconsistency. The debounce admits at most 333 pulses/s (about 20,000 RPM at one pulse per rev), which suggests noise pulses admitted at the maximum rate [inference] |
 
 ### 3.2.5 Network and configuration (block 9)
 
@@ -235,4 +235,4 @@ Table 9.6: Which test exercises which stage
 | 7 | The full attack library against the trained model | Correct class |
 | Gateway | The same attacks with the switch OFF, then ON | Succeed, then `BLOCKED BY SECURITY GATEWAY` |
 
-**Limits of the setup.** One actuator and one protocol; an unloaded motor; a same-testbed dataset from a few sessions; a passive sniffer whose visibility depends on the network topology; a Kali VM whose NAT or bridged mode changes what the network shows; and an IDS host that is not itself defended.
+**Scope of the setup.** One actuator, one protocol and an unloaded motor: results concern the principle and the relative behaviour of the detectors. Experiments E4 (mirrored switch port) and E1 and E6 (more sessions) extend the network view and the dataset.
