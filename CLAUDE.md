@@ -6,7 +6,7 @@ SCADA/ICS security project — hardware/SCADA side, built alongside the EEE-dept
 - Raspberry Pi 3 Model B v1.2 running OpenPLC v3 (Modbus TCP :502) = primary SCADA platform / attack surface
 - One laptop runs IDS/ML: pymodbus + scikit-learn + physics validation (Windows, pymodbus polling client + passive sniffing via scapy/Npcap — source-IP whitelist + function-code checks, not full DPI)
 - Second laptop runs attack scripts (Kali)
-- CDAC PUSPAC V2 kit kept as a parallel/pending-RMA path (AO/AI cards confirmed hardware-faulty; RMA sent to wsndk-support@cdac.in, kit S/N CRPV220180607)
+- CDAC PUSPAC V2 kit: **ABANDONED (2026-10-06)** — out of scope; the Pi/OpenPLC platform is the only SCADA target. Do not spend time on it.
 
 ## Repo
 github.com/suhasadiga06/Major-Project — plc-config/ids/attack/hmi/docs/reports/data, branch-per-feature + PR workflow
@@ -130,7 +130,10 @@ Ran the full attack suite live from the actual Kali laptop for the first time th
 
 Each item is its own feature branch + PR per the existing workflow (e.g. `feature/threshold-calibration`, `feature/sniffer-verification`, `feature/sequence-replay`) — no direct commits to main. (In practice, every commit through the final one on 2026-09-19 has landed directly on `main`; flagging the gap rather than silently "fixing" it, since changing team workflow isn't this file's call.)
 
-## CDAC kit notes (secondary path)
-- Tomcat 404 resolved (stale process on 8005/8009/8080 + broken symlink for webapps/RealTimeData)
-- Working URL: http://192.168.0.24:8080/ScadaToolKit_2/index.jsp (login cdac/cdac)
-- DO_file/DO.dat comment-out status still unverified — needs confirming before wiring SSR to a DO channel on this kit.
+## FINAL SCOPE (decided 2026-10-06) — read this before suggesting more work
+The user has frozen the project. These are decisions, not open items:
+- **Hardware is FINAL. No further hardware changes of any kind.** The RPM `SLOTS_PER_REV`/second-magnet mismatch, the stuck-RPM-after-rapid-switching behaviour, and the missing RC snubber / MOV / earth-fault detection are all accepted as **documented known limitations**, not to-dos. Do not re-raise them as next steps; report them as limitations.
+- **CDAC kit: abandoned.**
+- **The 6-12 h varied-normal-operation recording is set aside** — the dataset as it stands is final for evaluation.
+- **Stage 6d (thermal model): not required.** 6a/6b/6c/6e already cover state, transient and FDIA detection; the DHT11 is too coarse (±2 °C, 1 °C steps, ≤0.5 Hz) for 6d to add independent evidence. Listed as a limitation/future work.
+- ML training data for the final model = the separate-Kali-laptop attack session recorded 2026-10-06 (see `ids/ml/` and the report), not same-laptop stand-ins.

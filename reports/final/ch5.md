@@ -58,7 +58,7 @@ Beyond the completion of this project's evaluation, the work can be extended in 
 - **Second protocol.** Add IEC 60870-5-104 Type 45 (single command) through a separate outstation bridged to coil 0, the protocol used by substation equipment.
 - **Thermal model.** Complete Stage 6d, which predicts motor temperature from the command history, as a slow corroborating check.
 - **Residual-based detection.** Compare the tolerance test with a CUSUM-style detector that accumulates small deviations over time, narrowing the stealth margin further.
-- **Larger plants.** Extend the approach to several actuators and interacting processes, and to a second PLC platform such as the CDAC PUSPAC V2 kit.
+- **Larger plants.** Extend the approach to several actuators and interacting processes, and to a second PLC platform.
 - **Protecting the monitor.** Harden the IDS host itself and add redundant sensors, so that the independent channel remains independent against a stronger attacker.
 
 ### Lessons learned

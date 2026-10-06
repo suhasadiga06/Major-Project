@@ -192,9 +192,9 @@ terminals. Formally abandoned and fully replaced by the ZMPT101B + ACS712 pair o
 hub above; kept in the code's field names (`pzem_age`) only for schema stability, not because
 the module is in use.
 
-### 3.8 CDAC PUSPAC V2 kit — secondary / pending path
+### 3.8 CDAC PUSPAC V2 kit — ABANDONED (2026-10-06)
 
-A separate SCADA training kit kept as a parallel option, mostly stalled: its AO/AI cards were
+Abandoned and out of scope; the notes below are kept only as history. It was a separate SCADA training kit kept as a parallel option, mostly stalled: its AO/AI cards were
 confirmed hardware-faulty and are on RMA with CDAC (`wsndk-support@cdac.in`, S/N
 `CRPV220180607`). Its web toolkit is reachable at `http://192.168.0.24:8080/ScadaToolKit_2/`
 (login `cdac`/`cdac`) after fixing a stale-Tomcat-process issue. Not currently load-bearing for
@@ -436,9 +436,8 @@ obvious viva questions:
 - Finish the IDS dashboard redesign.
 - Decide, with the guide/EEE team, whether IEC 60870-5-104 is in scope; if so, stand up a
   `lib60870` outstation bridged to coil 0 without disturbing the working Modbus pipeline.
-- Retune the RPM sensor's `SLOTS_PER_REV` and calibration for the newly-added second magnet.
-- Resolve the CDAC PUSPAC kit's RMA and `DO.dat` status if that path is picked back up as a
-  parallel platform.
+- ~~Retune the RPM sensor's `SLOTS_PER_REV`~~ — hardware frozen 2026-10-06; accepted as a known limitation.
+- ~~CDAC PUSPAC kit~~ — abandoned 2026-10-06.
 
 ---
 

@@ -111,7 +111,7 @@ Table 1.3: Scope decisions and their rationale
 | The relay must be actuated only through an OpenPLC coil | A direct GPIO script would make every commanded-versus-observed check vacuous |
 | Modbus TCP first; IEC 104 deferred | Complete the full pipeline on one protocol before adding a second |
 | Live scripts for scans and read/connection floods retired | Cross-host WiFi visibility of such attacks was unreliable (Section 4.1.9); detector code and data were kept |
-| CDAC PUSPAC V2 kit kept as a parallel path | Its analogue cards are faulty and on RMA; the Pi/OpenPLC platform became primary |
+| CDAC PUSPAC V2 kit abandoned | Its analogue cards are faulty; the Pi/OpenPLC platform is the only SCADA target |
 
 ## 1.7 Organization of Report
 
