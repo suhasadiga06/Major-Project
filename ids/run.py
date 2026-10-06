@@ -63,7 +63,7 @@ def build() -> tuple[Pipeline, FDIABridge]:
     # the bridge is a second, independent consumer of it (writing OUT to the
     # PLC), not a third sensor source.
     bridge = FDIABridge(CONFIG, arduino)
-    gateway = Gateway(CONFIG)
+    gateway = Gateway(CONFIG, on_block=pipeline.record_gateway_block)
     return pipeline, bridge, gateway
 
 

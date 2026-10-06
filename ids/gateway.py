@@ -157,7 +157,11 @@ def _exception_response(txn_id: int, unit_id: int, function_code: int, exc_code:
 
 
 class Gateway:
-    def __init__(self, cfg: dict | None = None):
+    def __init__(self, cfg: dict | None = None, on_block=None):
+        # on_block(reason, src_ip, function_code, txn_id) is called for every
+        # rejection so the IDS can record it as an incident. Optional: the
+        # standalone `python -m ids.gateway` runs without it.
+        self.on_block = on_block
         self.cfg = cfg or load_config()
         gw = self.cfg["gateway"]
         self.listen_host = gw["listen_host"]
@@ -213,6 +217,11 @@ class Gateway:
                 first_on_conn = False
                 if reason:
                     log.warning("BLOCKED %s: src=%s fc=%d txn=%d", reason, src_ip, pdu[0], txn_id)
+                    if self.on_block is not None:
+                        try:
+                            self.on_block(reason, src_ip, pdu[0], txn_id)
+                        except Exception:  # noqa: BLE001 -- recording must never stop enforcement
+                            log.exception("on_block callback failed")
                     client_sock.sendall(_exception_response(txn_id, unit_id, pdu[0]))
                     continue
 

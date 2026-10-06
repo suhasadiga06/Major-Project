@@ -95,7 +95,11 @@ class PhysicsValidation(Detector):
                 # actually have observed movement -- with no sensor data it's
                 # unknowable, and alerting every tick (15k+ false incidents once,
                 # on a laptop with no Arduino attached) is noise, not detection.
-                if frame.rpm_rate is not None and not self._transient_seen and tse != float("inf"):
+                # Only an ON command must produce visible movement. An OFF command
+                # to an already-stopped motor correctly produces none, so flagging
+                # it used to alert on every tick until the next edge (the 6b latch).
+                if (cmd is True and frame.rpm_rate is not None and not self._transient_seen
+                        and tse != float("inf")):
                     severities["no_transient_after_command"] = 1.0
                 if real_movement_now:
                     severities["unexpected_transient"] = min(1.0, abs(frame.rpm_rate) / transient_floor / 3)

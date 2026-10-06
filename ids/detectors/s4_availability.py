@@ -34,6 +34,8 @@ from .base import Detector, Verdict
 class Availability(Detector):
     stage = "s4"
     name = "availability"
+    HB_PERSIST_TICKS = 3  # ~300 ms at 10 Hz; see check() below
+    _hb_streak = 0
 
     def check(self, frame: FeatureFrame) -> Verdict:
         th = self.th
@@ -42,12 +44,21 @@ class Availability(Detector):
         if frame.heartbeat_frozen:
             severities["heartbeat_frozen"] = 1.0
 
+        # heartbeat_rate is measured per tick from poller.py's own poll timing,
+        # which jitters. A single out-of-band tick is noise (it fired on lone
+        # ticks in live runs), so require the rate to stay out of band for
+        # several consecutive ticks before alerting. heartbeat_frozen stays
+        # immediate -- a hung PLC is never noise.
+        hb_out = None
         if frame.heartbeat_rate is not None:
             lo, hi = th["heartbeat_rate_min_per_s"], th["heartbeat_rate_max_per_s"]
             if frame.heartbeat_rate < lo:
-                severities["heartbeat_rate_low"] = (lo - frame.heartbeat_rate) / lo
+                hb_out = ("heartbeat_rate_low", (lo - frame.heartbeat_rate) / lo)
             elif frame.heartbeat_rate > hi:
-                severities["heartbeat_rate_high"] = (frame.heartbeat_rate - hi) / hi
+                hb_out = ("heartbeat_rate_high", (frame.heartbeat_rate - hi) / hi)
+        self._hb_streak = (self._hb_streak + 1) if hb_out else 0
+        if hb_out and self._hb_streak >= self.HB_PERSIST_TICKS:
+            severities[hb_out[0]] = hb_out[1]
 
         self._over(severities, "poll_flood", frame.poll_rate, th["poll_rate_max_per_s"])
         self._over(severities, "write_flood", frame.write_rate, th["write_rate_max_per_s"])

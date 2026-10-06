@@ -46,9 +46,18 @@ TRIGGER_ALERT_TYPES = frozenset({
 
 
 class LockdownController:
-    def __init__(self, state_path: pathlib.Path, min_confidence: float = 0.3) -> None:
+    def __init__(self, state_path: pathlib.Path, min_confidence: float = 0.3,
+                 persist_ticks: int = 3) -> None:
         self.state_path = state_path
         self.min_confidence = min_confidence
+        # Lockdown needs the FDIA-class alert to hold for this many CONSECUTIVE
+        # ticks. A single bad mirror value (bridge lag at a motor on/off edge,
+        # or a startup transient) used to latch the gateway shut on its own:
+        # the 6.0 A false positive on 2026-10-06 did exactly that. Real
+        # injections keep the corrupted register until the bridge's next write,
+        # so they still hold for several ticks at the 10 Hz tick rate.
+        self.persist_ticks = persist_ticks
+        self._consecutive = 0
 
     def _read(self) -> dict:
         try:
@@ -62,14 +71,17 @@ class LockdownController:
 
     def consider(self, incident: Incident | None) -> None:
         """Called once per pipeline tick with Fusion's incident (or None)."""
-        if incident is None:
-            return
-        hit = any(
+        hit = incident is not None and any(
             stage == "s6" and alert_type in TRIGGER_ALERT_TYPES
             for stage, alert_type in zip(incident.stages, incident.alert_types)
-        )
-        if not hit or incident.confidence < self.min_confidence:
+        ) and incident.confidence >= self.min_confidence
+        if not hit:
+            self._consecutive = 0  # a clean tick breaks the streak
             return
+
+        self._consecutive += 1
+        if self._consecutive < self.persist_ticks:
+            return  # one blip is not enough to shut the plant's writes off
 
         state = self._read()
         if not state.get("security_enabled", False):

@@ -19,6 +19,7 @@ const STAGE_LABELS = {
   s5: "Sequence & replay",
   s6: "Physics validation",
   s7: "ML classifier",
+  gateway: "Security gateway",
 };
 
 // Each pair overlays the direct (ground-truth) sensor reading against the

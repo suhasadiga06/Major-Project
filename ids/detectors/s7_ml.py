@@ -82,9 +82,16 @@ class MLClassifier(Detector):
                 else:
                     row[name] = v.confidence if v.is_alert else 0.0
             else:
-                value = getattr(frame, name, None)
-                row[name] = float(value) if value is not None else 0.0
+                # Caller guarantees every raw feature is present (see check());
+                # never substitute a fabricated 0 for a missing reading -- that
+                # is exactly what made the training data look like FDIA.
+                row[name] = float(getattr(frame, name))
         return row
+
+    def _missing_raw(self, frame: FeatureFrame) -> list[str]:
+        return [name for name in self._features
+                if not (name.startswith(_STAGES) and (name.endswith("_alert") or name.endswith("_confidence")))
+                and getattr(frame, name, None) is None]
 
     def check(self, frame: FeatureFrame, verdicts_by_stage: dict[str, Verdict] | None = None) -> Verdict:
         if self._model is None:
@@ -92,6 +99,12 @@ class MLClassifier(Detector):
                 log.warning("%s not found -- run `python -m ids.ml.train` first; Stage 7 skipped until then", _MODEL_PATH)
                 self._warned_missing = True
             return Verdict.skip(self.stage, "no trained model yet")
+
+        missing = self._missing_raw(frame)
+        if missing:
+            # Same rule as ids/ml/dataset.py: a tick with a missing sensor or
+            # PLC reading is not scored at all, rather than scored on fake zeros.
+            return Verdict.skip(self.stage, f"missing readings: {', '.join(missing[:3])}")
 
         import pandas as pd
 
