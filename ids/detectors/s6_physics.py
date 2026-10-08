@@ -116,13 +116,20 @@ class PhysicsValidation(Detector):
                     evidence["plc_power_w"] = frame.plc_power_w
                     evidence["expected_power_w"] = expected_power
 
-            # 6e -- mirrored (network-reachable) vs ground truth (direct serial)
+            # 6e -- mirrored (network-reachable) vs ground truth (direct serial).
+            # Voltage, current and temperature are skipped for `fdia_edge_grace_s`
+            # after a coil edge: the mirrored copy travels Arduino -> bridge (2 Hz)
+            # -> PLC -> poller and lags the direct reading by 0.1-0.6 s, which at a
+            # legitimate start/stop looks like a 2-6 frame mismatch (and would latch
+            # the gateway lockdown). Trade-off: injections of these three registers
+            # are not checked in that one-second window (RPM has its own, longer grace).
+            past_edge_grace = tse > th["fdia_edge_grace_s"]
             for name, reported, truth, floor, pct in (
                 ("voltage", frame.plc_voltage_v, frame.voltage_v, th["fdia_voltage_tol_v"], th["fdia_voltage_tol_pct"]),
                 ("current", frame.plc_current_a, frame.current_a, th["fdia_current_tol_a"], th["fdia_current_tol_pct"]),
                 ("temp", frame.plc_temp_c, frame.temp_c, th["fdia_temp_tol_c"], 0.0),
             ):
-                sev = self._mismatch(reported, truth, floor, pct)
+                sev = self._mismatch(reported, truth, floor, pct) if past_edge_grace else None
                 if sev is not None:
                     severities[f"fdia_{name}_mismatch"] = min(1.0, sev)
                     evidence[f"plc_{name}"] = reported

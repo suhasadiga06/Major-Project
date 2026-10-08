@@ -33,7 +33,7 @@ Table 2.2: Hardware
 | Raspberry Pi 3 Model B v1.2 | SCADA target running OpenPLC v3 | Quad-core 1.2 GHz ARM, 1 GB, 40-pin GPIO (3.3 V) |
 | Fotek SSR-40DA solid-state relay | Switches the motor supply | 3–32 V DC control, about 40 A AC load, on/off only |
 | D4184 MOSFET module | Drives the SSR input from a GPIO pin | Low-side N-channel switch, 3.3 V logic |
-| RCCB and MCB | Earth-leakage and overcurrent protection at mains input | Ratings [to be filled] |
+| RCCB and MCB | Earth-leakage and overcurrent protection at mains input | 230 V single phase; trip ratings as marked on the installed devices |
 | 1 HP universal motor | The controlled process, permanently unloaded | Full-load 6–8 A, rated about 18,000 RPM |
 | Arduino Uno | Sensor hub, USB-serial to the IDS laptop | 10-bit ADC, interrupts on D2/D3 |
 | ZMPT101B | Motor-side AC voltage | Transformer-isolated, calibration factor about 657 |
@@ -43,7 +43,7 @@ Table 2.2: Hardware
 | IDS laptop (Windows) | IDS, dashboard, gateway, bridge, HMI | Ethernet used for sniffing; USB for the Arduino |
 | Attack laptop (Kali, VirtualBox VM) | Attack scripts | NAT or bridged networking |
 
-Not fitted: an RC snubber, a varistor and an earth-fault-detection loop appeared on the original design sketch but were never built (Section 3.2.3). The PZEM-004T (abandoned), an ADS1115 (spare) and the CDAC PUSPAC V2 kit (faulty cards, RMA pending) are not part of the working system.
+Not fitted: an RC snubber, a varistor and an earth-fault-detection loop (Section 3.2.3). The PZEM-004T, an ADS1115 (spare) and the CDAC PUSPAC V2 kit (abandoned) are not part of the working system.
 
 ## 2.3 Software requirements
 
@@ -55,39 +55,11 @@ Table 2.3: Software and tools
 | Python 3.11+ | All IDS, gateway, HMI and attack code |
 | pymodbus (3.6 to 3.x) | Poller, bridge, HMI client and attack scripts |
 | scapy with Npcap | Passive Modbus/TCP capture on Windows |
-| pyserial | Arduino sensor-hub collector |
-| pandas, numpy, pyarrow | Feature preparation; Parquet frame storage |
+| pyserial, pandas, numpy, pyarrow | Arduino collector; feature preparation; Parquet frame storage |
 | scikit-learn | Stage 7 tree-ensemble classifier [@sklearn] |
-| Flask | IDS dashboard (port 5051) and HMI (port 5050) |
-| SQLite | Incidents, stage verdicts, attack-run labels |
+| Flask, SQLite | IDS dashboard (port 5051) and HMI (port 5050); incidents, verdicts and attack-run labels |
 | Arduino C++ sketch | Sensor firmware; Kali Linux for the attack laptop; Git/GitHub for version control |
 
 ## 2.4 Specifications
 
-Modbus TCP is the only fully implemented protocol. Table 2.4 lists the timing figures and Table 2.5 the plant's measured envelope, on which the calibrated thresholds are based (the complete threshold list is in Annexure A).
-
-Table 2.4: Key rates and latencies
-
-| Quantity | Value |
-|---|---|
-| PLC scan task | 20 ms (50 Hz); heartbeat +1 per scan, wraps at 30,000 (about 10 min) |
-| Feature-frame rate | 10 Hz (100 ms) |
-| Arduino serial line rate | About 5 lines/s at 115,200 baud |
-| Voltage RMS window | 1,000 samples, about 200 ms (10 mains cycles) |
-| RPM measurement | Pulse count over 1 s windows, median of the last three |
-| FDIA bridge | About 2 batched register writes per second |
-| Replay memory window | 60 s |
-| Observed FDIA detection latency | 0.12–0.40 s (median 0.20 s) from the start of an injection |
-
-Table 2.5: Measured operating envelope (recorded data)
-
-| Quantity | Idle (SSR open) | Running (no load) |
-|---|---|---|
-| Motor-side voltage | 3–8 V (floating node) | 227–241 V |
-| Current | 0.06 A | 0.77 A steady; about 2 A inrush at 10 Hz sampling |
-| Speed (as reported) | 0 | 16,000–16,800 RPM |
-| Temperature | 26.9–36.8 °C | Plateau about 33.5–35 °C |
-| Spin-up | Current above 0.3 A in 0.1 s | RPM above 1,000 in 1.3–2.3 s; 90 % of final speed in 3.0–3.7 s |
-| Coast-down | Current below 0.3 A in under 1 s | RPM below 1,000 in about 8 s from full speed |
-
-Detection thresholds are built around these no-load values, not nameplate full-load ratings, because no mechanical load can be applied in the rig. The performance targets the system is evaluated against are those of Table 9.50 (Chapter 1).
+Modbus TCP is the only fully implemented protocol. The PLC scan task runs every 20 ms (50 Hz) and the heartbeat register counts one per scan, wrapping at 30,000 (about 10 min); the IDS assembles one feature frame every 100 ms (10 Hz); the Arduino prints about five lines a second at 115,200 baud; and the FDIA bridge writes its five registers in about two batched requests a second. The plant's measured no-load envelope (no mechanical load can be applied), on which the thresholds are based, is in Table 4.3; the threshold list is in Annexure A.

@@ -108,12 +108,16 @@ def part1() -> None:
 def part2() -> None:
     print("\n=== Part 2: lockdown trigger (LockdownController.consider) ===")
     path = TMP / "lock.json"
-    ctl = LockdownController(path)
     results = []
 
-    def run(label, expect_latched, *, enabled, stages, types, conf):
+    def run(label, expect_latched, *, enabled, stages, types, conf, pattern="111"):
+        """`pattern` is the tick sequence: '1' = the incident is present, '0' = a clean tick. The controller needs
+        `persist_ticks` (3) consecutive incident ticks, so the default is three in a row."""
+        ctl = LockdownController(path)
         path.write_text(json.dumps({"security_enabled": enabled, "lockdown": False}))
-        ctl.consider(Incident(ts=0.0, stages=stages, alert_types=types, confidence=conf, multi_stage=len(stages) > 1))
+        for ch in pattern:
+            inc = Incident(ts=0.0, stages=stages, alert_types=types, confidence=conf, multi_stage=len(stages) > 1) if ch == "1" else None
+            ctl.consider(inc)
         latched = json.loads(path.read_text()).get("lockdown", False)
         results.append((label, expect_latched, latched, latched == expect_latched))
 
@@ -121,6 +125,8 @@ def part2() -> None:
     run("s6 power_inconsistent, conf 1.0, gateway ON", True, enabled=True, stages=["s6"], types=["power_inconsistent"], conf=1.0)
     run("s6 fdia_rpm_mismatch, conf 0.5, gateway ON", True, enabled=True, stages=["s6"], types=["fdia_rpm_mismatch"], conf=0.5)
     run("s6 fdia_voltage_mismatch, conf 1.0, gateway OFF", False, enabled=False, stages=["s6"], types=["fdia_voltage_mismatch"], conf=1.0)
+    run("s6 fdia_voltage_mismatch, a single tick (blip)", False, enabled=True, stages=["s6"], types=["fdia_voltage_mismatch"], conf=1.0, pattern="1")
+    run("s6 fdia_voltage_mismatch, 2 ticks, clean tick, 2 ticks", False, enabled=True, stages=["s6"], types=["fdia_voltage_mismatch"], conf=1.0, pattern="11011")
     run("s6 fdia_voltage_mismatch, conf 0.2 (below 0.3)", False, enabled=True, stages=["s6"], types=["fdia_voltage_mismatch"], conf=0.2)
     run("s6 state_mismatch_rpm (sensor-glitch class)", False, enabled=True, stages=["s6"], types=["state_mismatch_rpm"], conf=1.0)
     run("s6 unexpected_transient", False, enabled=True, stages=["s6"], types=["unexpected_transient"], conf=1.0)

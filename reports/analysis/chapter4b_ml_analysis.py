@@ -31,11 +31,13 @@ from ids.ml import dataset as ds  # noqa: E402
 from ids.ml.train import _EXCLUDED_LABELS, chronological_split  # noqa: E402
 
 STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
+# Report dataset ends 19 Sep 2026; the 6 Oct session has no attack_runs labels (see chapter4_analysis.py).
+DATA_END_TS = pd.Timestamp("2026-09-20 00:00:00").timestamp()
 
 
 def build(fix_skip: bool) -> pd.DataFrame:
     if not fix_skip:
-        return ds.build_dataset()
+        return ds.build_dataset(until_ts=DATA_END_TS)
     orig = ds._load_verdicts_wide
 
     def fixed(db_path):
@@ -54,7 +56,7 @@ def build(fix_skip: bool) -> pd.DataFrame:
 
     ds._load_verdicts_wide = fixed
     try:
-        return ds.build_dataset()
+        return ds.build_dataset(until_ts=DATA_END_TS)
     finally:
         ds._load_verdicts_wide = orig
 

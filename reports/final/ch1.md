@@ -85,7 +85,7 @@ The scope is deliberately bounded: one PLC, one actuator, one protocol. Conclusi
 
 ## 1.6 Objectives & Methodology
 
-The project has eight objectives, each with a measurable target (Table 9.50). Chapter 4 reports progress against every target and Chapter 5 summarises the status.
+The project has eight objectives, each with a measurable target (Table 9.50). Chapter 4 reports the final result against every target and Chapter 5 summarises the status. The targets are reported as set: where a target was not met or not demonstrated, the report says so.
 
 Table 9.50: Objectives and measurable targets
 
@@ -100,7 +100,7 @@ Table 9.50: Objectives and measurable targets
 | O7 | Classify attacks with machine learning | Macro-F1 of at least 0.85 on a chronological hold-out and at least 0.80 on data from unseen sessions |
 | O8 | Turn detection into enforcement | The gateway blocks all non-allowlisted writes and replays, locks writes on a physics alarm, and adds under 5 ms per request on the real network |
 
-Every detection stage followed a build, calibrate, verify cycle. Thresholds were calibrated from recorded data, and verification proceeded in three tiers of increasing rigour: **T1 synthetic** frames (does the logic fire on the target case and stay quiet on the look-alike?); **T2 recorded replay** (is it consistent with real settled data?); and **T3 live** operation on the running plant with real motor cycles and injected attacks. Tier 3 is essential: it found issues that the first two tiers could not. A final evaluation phase of eight experiments (Section 4.1.1) then measures the system against the targets above. Scope decisions taken during the project are recorded in Table 1.3.
+Every detection stage followed a build, calibrate, verify cycle. Thresholds were calibrated from recorded data, and verification proceeded in three tiers of increasing rigour: **T1 synthetic** frames (does the logic fire on the target case and stay quiet on the look-alike?); **T2 recorded replay** (is it consistent with real settled data?); and **T3 live** operation on the running plant with real motor cycles and injected attacks. Tier 3 is essential: it found issues that the first two tiers could not. A final evaluation phase of eight experiments (Section 4.1.1) then measured the system against the targets above; four were completed in a form the recorded data allow, one in part, and three were not performed once the hardware was frozen. Scope decisions taken during the project are recorded in Table 1.3.
 
 Table 1.3: Scope decisions and their rationale
 
@@ -112,7 +112,10 @@ Table 1.3: Scope decisions and their rationale
 | Modbus TCP first; IEC 104 deferred | Complete the full pipeline on one protocol before adding a second |
 | Live scripts for scans and read/connection floods retired | Cross-host WiFi visibility of such attacks was unreliable (Section 4.1.9); detector code and data were kept |
 | CDAC PUSPAC V2 kit abandoned | Its analogue cards are faulty; the Pi/OpenPLC platform is the only SCADA target |
+| Hardware frozen on 6 October 2026 | The rig as built is final: the speed-sensor scale, the stuck-speed behaviour and the missing snubber, varistor and earth-fault detection are reported as limitations, not fixed |
+| 6–12 h unattended baseline set aside | The false-alarm rates are reported as upper bounds from the recorded data (Section 4.1.4) |
+| Stage 6d (thermal model) not built | The DHT11 (±2 °C, 1 °C steps) is too coarse to add evidence beyond Stages 6a to 6e; recorded as future scope |
 
 ## 1.7 Organization of Report
 
-Chapter 2 specifies the requirements. Chapter 3 presents the design: architecture, components and experimental setup. Chapter 4 covers implementation and result analysis: the evaluation plan, calibration, each stage's results, the classifier, the active-defense results and the consolidated detection results, measured against the targets of Table 9.50. Chapter 5 concludes, sets out the plan for completing the evaluation, and lists future scope. Annexures hold the threshold table, the attack catalogue and the engineering log.
+Chapter 2 specifies the requirements. Chapter 3 presents the design: architecture, components and experimental setup. Chapter 4 covers implementation and result analysis: the evaluation plan, calibration, each stage's results, the classifier, the active-defense results and the consolidated detection results, measured against the targets of Table 9.50. Chapter 5 concludes, states the limitations of the work, and lists future scope. Annexures hold the threshold table, the attack catalogue and the engineering log.

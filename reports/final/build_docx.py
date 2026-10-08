@@ -60,8 +60,8 @@ REFS = {
 
 ABSTRACT = [
     "Industrial control system (ICS) protocols such as Modbus TCP were designed for closed, trusted networks and provide no authentication, no encryption and no verification of where a command came from, so a malicious coil write is byte-for-byte identical to a legitimate operator command. This project aims to show that a layered intrusion detection system (IDS), grounded in an independent measurement of the physical process and backed by an active-defense layer, can detect and block such attacks on a real, physically actuated Modbus TCP control loop. The testbed is a Raspberry Pi 3B running OpenPLC v3 that switches a solid-state relay powering a 1 HP universal motor; an Arduino sensor hub measures motor-side voltage, current, temperature and speed and reaches the IDS laptop over a private USB-serial link that a network attacker cannot forge.",
-    "The IDS runs seven stages on a 10 Hz feature frame: network policy, thresholds, rate of change, availability, sequence and replay, physics validation, and a tree-ensemble classifier trained on the other stages’ outputs. A false-data-injection bridge mirrors the real readings onto PLC registers so that tampering with PLC-reported values is detected against the serial ground truth, and a Modbus proxy, the Security Gateway, blocks non-allowlisted sources, replays and, after a physics alarm, all writes. The project defines measurable targets for each objective and a planned evaluation of eight experiments.",
-    "The system is built and running, every stage has been calibrated from recorded data and verified on synthetic, recorded and live data, and the results so far meet the targets evaluated to date: injected false values were detected in 0.12–0.40 s with a stealth margin equal to the design tolerance, 68 of 73 labelled attack runs were credibly detected, the classifier reaches macro-F1 0.91 on a chronological hold-out, and the gateway blocked every non-allowlisted write and replay in its tests while adding under 1 ms on loopback. The remaining experiments – an unattended false-alarm baseline, a low-rate injection test that isolates the physics stage, and tests from a remote attacker on a mirrored network port – are specified in full, with their results to be recorded in the final evaluation.",
+    "The IDS runs seven stages on a 10 Hz feature frame: network policy, thresholds, rate of change, availability, sequence and replay, physics validation, and a tree-ensemble classifier trained on the other stages’ outputs. A false-data-injection bridge mirrors the real readings onto PLC registers so that tampering with PLC-reported values is detected against the serial ground truth, and a Modbus proxy, the Security Gateway, blocks non-allowlisted sources, replays and, after a physics alarm, all writes. The project defines measurable targets for eight objectives and evaluates them in eight experiments, of which four were completed on the recorded data, one in part and three not performed.",
+    "The system is built and running, and every stage was calibrated from recorded data and verified on synthetic, recorded and live data. The final results are mixed, and the report states which targets were met. Met: injected false values were detected in 0.12–0.40 s, and the physics stage’s stealth margin equals its design tolerance (confirmed by four live ramps and an offline sweep of 38 windows); 68 of 73 labelled attack runs were credibly detected; the classifier reaches macro-F1 0.91 on a chronological hold-out; and the gateway rejected every non-allowlisted write and replay in its tests, including 39 of 39 requests from a separate attack host in a final live session, while adding 0.6 ms on loopback. Not met or not demonstrated: the false-alarm target of one incident per hour per stage was not demonstrated (replay of 8.33 h of recordings gives upper bounds of 0.96 to 5.88 per hour per stage, inflated by unlabelled test activity), and the classifier does not generalise to an unseen recording day (macro-F1 0.55 and 0.53 against a target of 0.80). The speed-sensor scale, the mirrored-port test and the physical-desynchronisation test were not performed, and the hardware was frozen without a snubber, varistor or earth-fault detection; these are reported as limitations.",
 ]
 SDG = ("SDG mapping: the project maps most directly to UN Sustainable Development Goal 9 (Industry, Innovation and Infrastructure), "
        "with supporting relevance to SDG 7 (Affordable and Clean Energy) and SDG 11 (Sustainable Cities and Communities), because Modbus "
@@ -455,6 +455,40 @@ def set_pgnum(section, fmt_name: str | None, start: int):
     sp.append(e)
 
 
+USNS = ["1GA23EE054", "1GA23EE049", "1GA23EE061"]   # Suhas Adiga, Shreya M R, Yashas Gowda P R (always listed in this order)
+GUIDE_DESIGNATION = "Associate Professor"
+
+
+def fill_identity(body) -> int:
+    """Replace the template's [USN] and Designation placeholders (cover, certificate, declaration, acknowledgement)
+    and remove their highlight. Every [USN] group in the template lists the three students in the same order."""
+    n = 0
+    after_guide = False
+    for r in body.iter(qn("w:r")):
+        changed = False
+        for t in r.iter(qn("w:t")):
+            if not t.text:
+                continue
+            new = t.text
+            while "[USN]" in new:
+                new = new.replace("[USN]", USNS[n % 3], 1)
+                n += 1
+            new = new.replace("Name, Designation", "Dr. Ruma Sinha, " + GUIDE_DESIGNATION)
+            new = new.replace("Designation of the Guide", GUIDE_DESIGNATION).replace("Designation", GUIDE_DESIGNATION)
+            if after_guide and new == ". ":    # the declaration's sentence continues as ". " + "Department of ..."
+                new = ", "
+            after_guide = "Designation of the Guide" in t.text
+            if new != t.text:
+                t.text = new
+                changed = True
+        if changed:
+            rpr = r.find(qn("w:rPr"))
+            if rpr is not None:
+                for h in rpr.findall(qn("w:highlight")):
+                    rpr.remove(h)
+    return n
+
+
 def main() -> None:
     doc = docx.Document(str(TEMPLATE))
     body = doc.element.body
@@ -605,6 +639,8 @@ def main() -> None:
 
     doc.core_properties.title = "Physics-Informed Multi-Stage Intrusion Detection System for SCADA/Modbus Networks"
     doc.core_properties.author = "Suhas Adiga, Shreya M R, Yashas Gowda P R"
+    filled = fill_identity(doc.element.body)
+    assert filled == 15, f"expected 15 [USN] placeholders, filled {filled}"
     doc.save(str(OUT))
     print("saved", OUT, "refs:", len(cite_order))
 

@@ -114,7 +114,8 @@ thresholds:
   # data too: measured 227-241V (n=885, two sessions), matching CLAUDE.md's
   # documented ~226-227V steady state with normal mains variation -- margin
   # kept above the observed 240.72V max.
-  voltage_v_min: 3.0
+  # Lowered from 3.0 to 2.0 after an idle reading of 2.92 V (the floating node drifts below the first calibration).
+  voltage_v_min: 2.0
   voltage_v_max: 260.0
   # heartbeat_rate: calibrated -- real idle data ranged 32.9-80.2 reg/s
   # (n=14350; noisy because poller.py's own poll interval jitters, not
@@ -176,6 +177,9 @@ thresholds:
   # floor matters most near zero where a % tolerance alone is too tight).
   # Each comparison is `abs(reported - truth) > max(floor, truth * pct)`.
   plc_mirror_max_age_s: 5.0   # ids/bridge.py writes at 2Hz; anything older than this is a dead/disconnected bridge, not FDIA
+  # Settling grace after a coil edge for the voltage/current/temp mirror comparisons (mirror lag 0.11-0.60 s,
+  # median 0.43 s, over 8 clean recorded edges; 1.0 s covers the worst case with margin).
+  fdia_edge_grace_s: 1.0
   fdia_voltage_tol_v: 10.0
   fdia_voltage_tol_pct: 0.10
   fdia_current_tol_a: 0.15

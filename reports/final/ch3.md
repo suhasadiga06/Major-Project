@@ -49,16 +49,7 @@ Seven design principles run through the rest of the design:
 
 Three collector threads keep only their latest reading behind a lock: the **poller** reads coil 0, the heartbeat and the five mirror registers in one round trip; the **sniffer** classifies every Modbus/TCP packet in a rolling one-second window; and the **Arduino collector** parses the serial line. A loop on a monotonic 10 Hz clock assembles a feature frame, derives the coil edge, runs the seven detectors in order (Stage 7 receives the verdicts of Stages 1–6 for the same tick), fuses the verdicts into incidents, gives them to the lockdown controller and stores the frame (Figure 3.2). The verdict of every stage is `ok`, `alert` (with type, confidence 0–1 and evidence) or `skip`, meaning it could not evaluate; skip is neither alert nor ok, which keeps a stage with a missing input from reporting a false "OK".
 
-Table 9.2: Feature-frame field groups
-
-| Group | Fields | Source |
-|---|---|---|
-| Commanded state | `coil0_cmd`, its age, `coil0_edge` (`off_to_on` or `on_to_off`), `time_since_edge` | Poller; edge derived in the assembler |
-| Liveness | `heartbeat`, `heartbeat_rate`, `heartbeat_frozen` | Poller |
-| Direct sensors (ground truth) | `rpm`, `rpm_rate`, `temp_c`, `temp_rate`, `current_a`, `voltage_v`, and their ages | Arduino collector |
-| PLC-reported copy (FDIA target) | `plc_voltage_v`, `plc_current_a`, `plc_rpm`, `plc_temp_c`, `plc_power_w`, `plc_mirror_age` | Poller reading the mirror registers |
-| Network window (about 1 s) | `pkt_rate`, `poll_rate`, `write_rate`, `unknown_src_pkts`, `bad_fc_pkts`, `bad_addr_pkts`, `malformed_pkts`, `duplicate_pkts`, `tcp_syn_rate`, `tcp_conns` | Sniffer |
-| Labelling | `attack_run_id`, `label` | Store |
+The feature frame groups the commanded state (`coil0_cmd`, its age and edge), liveness, the direct sensors, the PLC-reported copy of each reading, the network window and the label fields; its full definition is in Annex E.
 
 ![Figure 3.2: Detection pipeline: collectors, feature frame, seven stages, fusion, storage, lockdown and gateway](fig3_2_pipeline.png){15.5}
 
@@ -74,20 +65,7 @@ Table 3.2: The seven stages
 | 6 Physics | Command, direct sensors, PLC-reported copy | Commanded state contradicted by current or RPM; command with no transient or transient with no command; PLC-reported power inconsistent with reported V and I; PLC-reported value differing from the sensor | Grace periods after each edge |
 | 7 ML | 24 raw features and 12 stage-verdict features | Predicted attack class | Tree ensemble (Extremely Randomized Trees) |
 
-Stage 1's policy is implemented in the sniffer, which classifies every request *to* the PLC (Table 9.3). Reads are allowed from any source; writes are gated by the allowlist.
-
-Table 9.3: Sniffer classification policy
-
-| Test | Category |
-|---|---|
-| Segment too short for an MBAP header and function code, protocol ID not 0, or length field not matching the payload | `malformed` |
-| Function code not in {1, 2, 3, 4, 5, 6, 15, 16} | `bad_fc` |
-| Write function code (5, 6, 15, 16) from a source not on the allowlist | `unknown_src` |
-| Function code 2, or a coil function addressing anything but coil 0 | `bad_addr` |
-| Register write not addressing a mirror register (the heartbeat is PLC-owned) | `bad_addr` |
-| Register read whose whole address range falls outside registers 0–5 | `bad_addr` |
-| Otherwise-valid request whose exact `(source, transaction ID, payload)` was seen within the replay window | `duplicate` |
-| Otherwise-valid read or write | `poll` or `write` |
+Stage 1's policy is implemented in the sniffer, which classifies every request *to* the PLC: reads are allowed from any source and writes are gated by the allowlist; a request is `malformed` (short segment, wrong protocol ID or length), `bad_fc` (function code outside 1–6, 15, 16), `unknown_src` (write from a non-allowlisted source), `bad_addr` (function code 2, a coil other than coil 0, a register write outside the five mirror registers, or a register read wholly outside registers 0–5) or `duplicate` (exact repeat of `(source, transaction ID, payload)` within the replay window).
 
 **Stage 6** compares what the network says with what the plant does. *6a* requires the direct current and RPM to agree with the commanded state, each only after its own settling grace since the last edge (current 1.5 s; RPM 6.0 s after a start and 15.0 s after a stop). *6b* requires real movement after a command and flags movement with no command (a shaft turned by hand). *6c* checks that reported apparent power equals reported voltage times current, which exposes an edit of a single register. *6e* compares each PLC-reported value with the direct sensor reading using the tolerance `|reported − truth| > max(floor, |truth| × pct)`, and is evaluated only while the mirror is fresh (under 5 s old), because a stopped bridge freezes the registers and is a liveness problem, not an injection. The thermal model (6d) is not built.
 
@@ -142,7 +120,7 @@ Table 9.5: High-voltage connections
 | Neutral to motor Neutral | Untouched and downstream of the RCCB, which needs both conductors to detect an imbalance |
 | ZMPT101B leads across the SSR load side | Sensing after the SSR makes the voltage reading follow the relay's actual state |
 
-**Planned hardware protection.** The design also specifies an RC snubber and a varistor across the SSR and an earth-fault-detection loop; these are still to be fitted. Until then the snubber's role (absorbing the voltage transient when an inductive load is switched off) is covered by a software limit: the write-flood attack caps relay switching at five toggles a second. Fitting the snubber is a prerequisite for any extended write-flood testing (Chapter 5).
+**Hardware protection not fitted.** The original design also specified an RC snubber and a varistor across the SSR and an earth-fault-detection loop; these were never built, and the hardware was frozen without them. The snubber's role (absorbing the voltage transient when an inductive load is switched off) is therefore only partly covered, by a software limit: the write-flood attack script caps relay switching at five toggles a second. An uncapped write flood with the gateway OFF could cycle the relay faster with no transient suppression. This is an unmitigated risk of the rig, stated as a limitation in Chapter 5, and the write-flood attack should not be run on it beyond the capped rate.
 
 ### 3.2.4 Sensors and Arduino sensor hub (blocks 6 and 8)
 
@@ -171,10 +149,10 @@ Table 3.5: Sensor findings
 
 | Finding | Status | Effect |
 |---|---|---|
-| Voltage floats at 3–10 V (not 0) with the SSR open; no bleeder resistor fitted | Bleeder resistor planned | Voltage floor is 3.0 V; on/off is inferred from current and RPM, not voltage |
+| Voltage floats at 3–10 V (not 0) with the SSR open; no bleeder resistor fitted | Not fitted (hardware frozen) | Voltage floor is 2.0 V; on/off is inferred from current and RPM, not voltage |
 | DHT11 reads exactly half the true value for 3–5 ticks, inside its 0–50 °C gate | Fixed on the sensor side | Caught only by Stage 3's rate check |
-| RPM scale uncertain: a second magnet was added but `SLOTS_PER_REV` stayed at 1; measured 16,000–16,800 against an expected value above 18,000 | Tachometer check planned (E8) | Absolute RPM must not be quoted as a physical measurement; thresholds bound what the collector reports |
-| RPM latched at 19,000–20,600 for over 15 s with the motor off (current 0.06 A) after rapid switching | Debounce refinement planned | Stages 2 and 6 correctly flag the inconsistency. The debounce admits at most 333 pulses/s (about 20,000 RPM at one pulse per rev), which suggests noise pulses admitted at the maximum rate [inference] |
+| RPM scale uncertain: a second magnet was added but `SLOTS_PER_REV` stayed at 1; measured 16,000–16,800 against an expected value above 18,000 | Not checked against a tachometer (hardware frozen; E8 not performed) | Absolute RPM must not be quoted as a physical measurement; thresholds bound what the collector reports |
+| RPM latched at 19,000–20,600 for over 15 s with the motor off (current 0.06 A) after rapid switching | Left as built (hardware frozen) | Stages 2 and 6 correctly flag the inconsistency. The debounce admits at most 333 pulses/s (about 20,000 RPM at one pulse per rev), which suggests noise pulses admitted at the maximum rate [inference] |
 
 ### 3.2.5 Network and configuration (block 9)
 
@@ -235,4 +213,4 @@ Table 9.6: Which test exercises which stage
 | 7 | The full attack library against the trained model | Correct class |
 | Gateway | The same attacks with the switch OFF, then ON | Succeed, then `BLOCKED BY SECURITY GATEWAY` |
 
-**Scope of the setup.** One actuator, one protocol and an unloaded motor: results concern the principle and the relative behaviour of the detectors. Experiments E4 (mirrored switch port) and E1 and E6 (more sessions) extend the network view and the dataset.
+**Scope of the setup.** One actuator, one protocol and an unloaded motor: results concern the principle and the relative behaviour of the detectors. The mirrored-switch-port experiment (E4) and a longer unattended baseline (E1) would extend the network view and the false-alarm evidence; they were not performed, and Chapter 5 lists them as limitations.

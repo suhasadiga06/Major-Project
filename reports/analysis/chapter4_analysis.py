@@ -35,6 +35,10 @@ from ids.detectors.s5_sequence import SequenceReplay  # noqa: E402
 from ids.detectors.s6_physics import PhysicsValidation  # noqa: E402
 from ids.frame import FeatureFrame  # noqa: E402
 
+# The report's labelled dataset ends on 19 September 2026 (local time). The 6 October live session was recorded
+# without attack_runs labels, so its frames must not be counted as clean normal data.
+DATA_END_TS = pd.Timestamp("2026-09-20 00:00:00").timestamp()
+
 FIG = ROOT / "reports" / "figures"
 FIG.mkdir(parents=True, exist_ok=True)
 plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.3})
@@ -48,6 +52,7 @@ def load_clean() -> pd.DataFrame:
         except Exception:
             bad += 1
     df = pd.concat(frames, ignore_index=True).sort_values("ts").drop_duplicates("ts").reset_index(drop=True)
+    df = df[df.ts < DATA_END_TS].reset_index(drop=True)
     con = sqlite3.connect(ROOT / "data/ids.db")
     runs = pd.read_sql("select start_ts,end_ts from attack_runs where end_ts is not null", con)
     m = np.zeros(len(df), bool)

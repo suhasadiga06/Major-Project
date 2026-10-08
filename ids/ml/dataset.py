@@ -189,13 +189,19 @@ def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     return label
 
 
-def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db") -> pd.DataFrame:
+def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts: float | None = None) -> pd.DataFrame:
     """One row per recorded frame, with a correct `label` column and the
-    full engineered feature set (stage verdicts + raw signals)."""
+    full engineered feature set (stage verdicts + raw signals).
+
+    `until_ts` (epoch seconds) drops every frame at or after that time. Used to
+    keep a recording session that has no attack_runs labels (frames would all
+    read "normal") out of a labelled dataset."""
     data_dir = pathlib.Path(data_dir)
     db_path = pathlib.Path(db_path)
 
     frames = _load_frames(data_dir)
+    if until_ts is not None:
+        frames = frames[frames["ts"] < until_ts].reset_index(drop=True)
     frames["coil_toggle_rate"] = _coil_toggle_rate(frames)
     attack_runs = _load_attack_runs(db_path)
     verdicts = _load_verdicts_wide(db_path)
