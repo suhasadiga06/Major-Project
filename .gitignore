@@ -24,3 +24,7 @@ ids/config.local.yaml
 .idea/
 .DS_Store
 reports/analysis/_e1_cache.pkl
+
+# SQLite WAL side-files from the live pipeline (store.py enables WAL mode)
+data/ids.db-wal
+data/ids.db-shm

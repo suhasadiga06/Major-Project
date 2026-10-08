@@ -154,8 +154,30 @@ def main() -> None:
     # ExtraTrees and re-sweeping on the same data -> 8. The value is NOT a
     # fixed property of the model OR the algorithm -- re-sweep any time the
     # dataset changes meaningfully.
+    # 2026-10-08 (later): the real fix was the DATA, not the hyperparameter.
+    # build_dataset() now (a) recomputes the Stage 1-6 verdict features by
+    # replaying the current detectors over the recorded frames instead of
+    # reading verdicts recorded by older, since-fixed detector code (2,494
+    # ticks of the old Stage 6 no_transient_after_command bug were teaching
+    # the model that "Stage 6 alert" means attack), and (b) leaves out the
+    # unlabelled 2026-09-20..10-08 stretch (real attacks counted as "normal").
+    # On the clean data: macro F1 0.66 -> 0.73, normal recall 0.95 -> 0.997,
+    # stealthy_creep precision 0.08 -> 0.45. Ablation: the plc_*_std features
+    # (ids/ml/features.py) change nothing (0.734 with vs 0.736 without);
+    # register-agnostic gap features gave +0.02 F1 at one setting only.
+    # fdia_inject stays ~0 recall: every held-out episode is a register
+    # (current, temp, voltage overflow) with no training episode -- a data
+    # variety limit, not something these features fix.
+    # 2026-10-08: re-swept after adding the first genuinely separate-host
+    # (Kali) fdia_inject/stealthy_creep session (+382 / +790 rows). At 8 the
+    # model collapsed: normal recall 0.67, 18.9k normal rows predicted as
+    # stealthy_creep. Sweep (macro F1 / normal recall): 8 -> 0.616/0.666,
+    # 50 -> 0.665/0.946, 100 -> 0.664/0.954, 150 -> 0.666/0.954, 200 -> 0.630.
+    # 100 chosen (inside the plateau, not at its edge). Remaining weakness:
+    # fdia_inject (a flat injected jump) and stealthy_creep (a slow ramp)
+    # are hard to separate with the current features -- fdia_inject recall ~0.
     clf = ExtraTreesClassifier(
-        n_estimators=200, class_weight="balanced", min_samples_leaf=8,
+        n_estimators=200, class_weight="balanced", min_samples_leaf=100,
         random_state=42, n_jobs=-1
     )
     clf.fit(X_train, y_train)

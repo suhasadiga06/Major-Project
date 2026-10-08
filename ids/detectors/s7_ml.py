@@ -36,14 +36,27 @@ from __future__ import annotations
 
 import logging
 import pathlib
+import statistics
+from collections import deque
 
 from ..frame import FeatureFrame
+from ..ml.features import (MIRROR_STD_FEATURES, MIRROR_STD_GAP_S, MIRROR_STD_MIN,
+                           MIRROR_STD_WINDOW)
 from .base import Detector, Verdict
 
 log = logging.getLogger("detector.s7_ml")
 
 _MODEL_PATH = pathlib.Path("data/models/stage7_rf.joblib")
 _STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
+# ids/ml/dataset.py's _coil_toggle_rate is computed OFFLINE from the whole
+# recorded frame history and was part of the trained model's feature set --
+# nothing in the live pipeline ever computed it, so every live tick hit the
+# "missing raw feature" skip added for the zero-fill fix below, meaning
+# Stage 7 skipped literally every tick since that fix landed (confirmed
+# 2026-10-08: 6614/6614 ticks skipped over a 13-minute attack session).
+# Reproduced live here with the same trailing-1s-window edge count, kept in
+# the detector's own state since it is the only place with a per-tick hook.
+_TOGGLE_WINDOW_S = 1.0
 
 
 class MLClassifier(Detector):
@@ -56,6 +69,10 @@ class MLClassifier(Detector):
         self._model = None
         self._features: list[str] = []
         self._warned_missing = False
+        self._edge_ts: deque[float] = deque()  # trailing window for coil_toggle_rate
+        # trailing windows for the plc_*_std features (definition: ids/ml/features.py)
+        self._mirror_hist = {name: deque(maxlen=MIRROR_STD_WINDOW) for name in MIRROR_STD_FEATURES}
+        self._last_ts: float | None = None
         if _MODEL_PATH.exists():
             import joblib
 
@@ -69,7 +86,39 @@ class MLClassifier(Detector):
             log.info("loaded %s (%d features, classes=%s)",
                       _MODEL_PATH, len(self._features), list(self._model.classes_))
 
-    def _feature_row(self, frame: FeatureFrame, verdicts_by_stage: dict[str, Verdict]) -> dict[str, float]:
+    def _coil_toggle_rate(self, frame: FeatureFrame) -> float:
+        """Edges/sec in the trailing _TOGGLE_WINDOW_S, mirroring
+        ids/ml/dataset.py's offline version but kept as running state here
+        since this is the only live call site with a per-tick hook. Updates
+        the window on every tick (not just on an edge) so it decays once
+        toggling stops, the same as the offline rolling-window computation."""
+        if frame.coil0_edge is not None:
+            self._edge_ts.append(frame.ts)
+        cutoff = frame.ts - _TOGGLE_WINDOW_S
+        while self._edge_ts and self._edge_ts[0] < cutoff:
+            self._edge_ts.popleft()
+        return len(self._edge_ts) / _TOGGLE_WINDOW_S
+
+    def _mirror_std(self, frame: FeatureFrame) -> dict[str, float]:
+        """Live twin of the offline rolling std in ids/ml/dataset.py: sample
+        std (ddof=1) of the last MIRROR_STD_WINDOW readings of each PLC mirror
+        register, 0.0 until MIRROR_STD_MIN exist, history restarted after a
+        MIRROR_STD_GAP_S pause. Updated every tick, scored or not."""
+        if self._last_ts is not None and frame.ts - self._last_ts > MIRROR_STD_GAP_S:
+            for h in self._mirror_hist.values():
+                h.clear()
+        self._last_ts = frame.ts
+        out = {}
+        for name, col in MIRROR_STD_FEATURES.items():
+            value = getattr(frame, col, None)
+            hist = self._mirror_hist[name]
+            if value is not None:
+                hist.append(float(value))
+            out[name] = statistics.stdev(hist) if len(hist) >= MIRROR_STD_MIN else 0.0
+        return out
+
+    def _feature_row(self, frame: FeatureFrame, verdicts_by_stage: dict[str, Verdict],
+                      toggle_rate: float, mirror_std: dict[str, float]) -> dict[str, float]:
         row = {}
         for name in self._features:
             if name.startswith(_STAGES) and (name.endswith("_alert") or name.endswith("_confidence")):
@@ -81,6 +130,10 @@ class MLClassifier(Detector):
                     row[name] = 1.0 if v.is_alert else 0.0
                 else:
                     row[name] = v.confidence if v.is_alert else 0.0
+            elif name == "coil_toggle_rate":
+                row[name] = toggle_rate
+            elif name in MIRROR_STD_FEATURES:
+                row[name] = mirror_std[name]
             else:
                 # Caller guarantees every raw feature is present (see check());
                 # never substitute a fabricated 0 for a missing reading -- that
@@ -91,6 +144,8 @@ class MLClassifier(Detector):
     def _missing_raw(self, frame: FeatureFrame) -> list[str]:
         return [name for name in self._features
                 if not (name.startswith(_STAGES) and (name.endswith("_alert") or name.endswith("_confidence")))
+                and name != "coil_toggle_rate"  # computed live, never "missing" -- see _coil_toggle_rate
+                and name not in MIRROR_STD_FEATURES  # computed live from plc_* history -- see _mirror_std
                 and getattr(frame, name, None) is None]
 
     def check(self, frame: FeatureFrame, verdicts_by_stage: dict[str, Verdict] | None = None) -> Verdict:
@@ -99,6 +154,11 @@ class MLClassifier(Detector):
                 log.warning("%s not found -- run `python -m ids.ml.train` first; Stage 7 skipped until then", _MODEL_PATH)
                 self._warned_missing = True
             return Verdict.skip(self.stage, "no trained model yet")
+
+        # Always update the toggle-rate window, even on a tick that ends up
+        # skipped below -- it tracks wall-clock time, not scored ticks.
+        toggle_rate = self._coil_toggle_rate(frame)
+        mirror_std = self._mirror_std(frame)
 
         missing = self._missing_raw(frame)
         if missing:
@@ -111,7 +171,7 @@ class MLClassifier(Detector):
         # A DataFrame with the training-time column names, not a bare list --
         # RandomForestClassifier was fit on named columns and otherwise warns
         # (loudly, every single tick) that it can't verify column identity.
-        x = pd.DataFrame([self._feature_row(frame, verdicts_by_stage or {})], columns=self._features)
+        x = pd.DataFrame([self._feature_row(frame, verdicts_by_stage or {}, toggle_rate, mirror_std)], columns=self._features)
         predicted = self._model.predict(x)[0]
         if predicted == "normal":
             return Verdict.ok(self.stage)

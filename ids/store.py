@@ -112,6 +112,14 @@ class FrameStore:
 
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self.db_path, check_same_thread=False)
+        # WAL lets an external reader (a debugging query, ids/ml/dataset.py)
+        # run concurrently without blocking this writer -- the default
+        # rollback-journal mode serializes them, and a reader holding the file
+        # open across this writer's commit raised "database is locked" and
+        # killed the live pipeline (2026-10-08). Set once; persists in the
+        # database file itself, so this only needs to run here, ever.
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA busy_timeout=5000")  # wait rather than raise on brief contention
         self._db.executescript(_SCHEMA)
         self._db.commit()
 

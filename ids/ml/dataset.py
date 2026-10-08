@@ -30,9 +30,13 @@ import glob
 import json
 import pathlib
 import sqlite3
+import warnings
 
 import numpy as np
 import pandas as pd
+
+from .features import (MIRROR_STD_FEATURES, MIRROR_STD_GAP_S, MIRROR_STD_MIN,
+                       MIRROR_STD_WINDOW)
 
 _STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
 
@@ -147,6 +151,24 @@ def _run_source(params_json: str | None) -> str | None:
         return None
 
 
+def _rolling_std_exact(s: pd.Series) -> pd.Series:
+    """Trailing-window sample std (ddof=1) computed from each window's own
+    values. NOT pandas' rolling().std(): that updates a running sum as values
+    enter/leave the window, so after a huge outlier (e.g. the 3276.7 voltage
+    overflow injection) leaves the window it keeps a residual error (seen:
+    0.12 off a true spread of ~0.05, ~8% of rows). The live detector uses
+    statistics.stdev, which is exact, and the two must agree."""
+    x = s.to_numpy(dtype=float)
+    pad = np.full(MIRROR_STD_WINDOW - 1, np.nan)
+    windows = np.lib.stride_tricks.sliding_window_view(np.concatenate([pad, x]), MIRROR_STD_WINDOW)
+    count = np.sum(~np.isnan(windows), axis=1)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # all-NaN / 1-value warm-up windows
+        std = np.nanstd(windows, axis=1, ddof=1)
+    std[count < MIRROR_STD_MIN] = 0.0
+    return pd.Series(np.nan_to_num(std, nan=0.0), index=s.index)
+
+
 def _coil_toggle_rate(frames: pd.DataFrame, window_s: float = 1.0) -> pd.Series:
     """Coil0 toggle rate (edges/sec) in the trailing `window_s`, computed
     purely from the already-recorded `coil0_edge`/`ts` columns -- NOT from
@@ -189,7 +211,81 @@ def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     return label
 
 
-def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts: float | None = None) -> pd.DataFrame:
+# Recording stretches with NO attack_runs labels: attacks run from Kali on
+# 2026-10-06 (Kali has no copy of data/ids.db, so attack/lib.py could not label
+# them) and the days between. Their frames read "normal" even where real
+# attacks were happening, which is label noise, not data -- CLAUDE.md /
+# docs say to keep them out until labelled. Same boundary the report's
+# analysis scripts use (DATA_END_TS = 2026-09-20). Pass exclude_windows=[] to
+# override once they are labelled.
+UNLABELLED_WINDOWS = [(pd.Timestamp("2026-09-20 00:00:00").timestamp(),
+                       pd.Timestamp("2026-10-08 00:00:00").timestamp())]
+
+
+def _py(v):
+    """Parquet row value -> what the live pipeline would have held: NaN/NA ->
+    None, numpy scalars -> plain Python."""
+    if v is None:
+        return None
+    if isinstance(v, float) and v != v:
+        return None
+    if isinstance(v, np.generic):
+        v = v.item()
+        if isinstance(v, float) and v != v:
+            return None
+    return v
+
+
+def _replay_verdicts(frames: pd.DataFrame) -> pd.DataFrame:
+    """Stage 1-6 verdict features recomputed by running the CURRENT detectors
+    over the recorded frames, in order, with fresh detector state per
+    contiguous recording (a >2 s gap in ts = a new session).
+
+    Why not read the verdicts that were recorded live (stage_verdicts)? Those
+    were produced by whatever detector code was running that day, and training
+    on them bakes obsolete bugs into the features: 2,494 ticks of the old
+    Stage 6 `no_transient_after_command` bug (alerted every tick after an OFF
+    command to a stopped motor, fixed 2026-10-08) taught the model that a
+    Stage 6 alert means an attack, which made ~2,400 held-out normal rows read
+    as stealthy_creep. It also removes a train/serve skew: the recorded
+    `ok` flag was False for *skipped* verdicts too, so the old "alert" feature
+    counted skips as alerts, while live Stage 7 only counts real alerts.
+    Features here are defined exactly as Stage 7 builds them live."""
+    from ..config import CONFIG
+    from ..detectors.s1_network import NetworkPolicy
+    from ..detectors.s2_threshold import Threshold
+    from ..detectors.s3_rate import RateOfChange
+    from ..detectors.s4_availability import Availability
+    from ..detectors.s5_sequence import SequenceReplay
+    from ..detectors.s6_physics import PhysicsValidation
+    from ..frame import FeatureFrame
+
+    classes = (NetworkPolicy, Threshold, RateOfChange, Availability, SequenceReplay, PhysicsValidation)
+    fields = [f for f in FeatureFrame.field_names() if f in frames.columns]
+    ts = frames["ts"].to_numpy()
+    new_session = np.concatenate([[True], np.diff(ts) > MIRROR_STD_GAP_S])
+    records = frames[fields].to_dict("records")
+
+    out = np.zeros((len(frames), 2 * len(classes)), dtype=float)
+    dets = None
+    for i, rec in enumerate(records):
+        if new_session[i]:
+            dets = [c(CONFIG) for c in classes]
+        frame = FeatureFrame(**{k: _py(v) for k, v in rec.items() if _py(v) is not None or k in ("coil0_cmd", "coil0_edge")})
+        for j, d in enumerate(dets):
+            v = d.check(frame)
+            if v.is_alert:
+                out[i, 2 * j] = 1.0
+                out[i, 2 * j + 1] = v.confidence
+    cols = [f"{s}_{m}" for s in _STAGES for m in ("alert", "confidence")]
+    res = pd.DataFrame(out, columns=cols)
+    res.insert(0, "ts", ts)
+    return res
+
+
+def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts: float | None = None,
+                  exclude_windows: list[tuple[float, float]] | None = None,
+                  replay_verdicts: bool = True) -> pd.DataFrame:
     """One row per recorded frame, with a correct `label` column and the
     full engineered feature set (stage verdicts + raw signals).
 
@@ -202,44 +298,53 @@ def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts
     frames = _load_frames(data_dir)
     if until_ts is not None:
         frames = frames[frames["ts"] < until_ts].reset_index(drop=True)
+    for lo, hi in (UNLABELLED_WINDOWS if exclude_windows is None else exclude_windows):
+        frames = frames[(frames["ts"] < lo) | (frames["ts"] >= hi)]
+    frames = frames.reset_index(drop=True)
     frames["coil_toggle_rate"] = _coil_toggle_rate(frames)
     attack_runs = _load_attack_runs(db_path)
-    verdicts = _load_verdicts_wide(db_path)
 
     frames["label"] = _assign_label(frames, attack_runs)
-    df = frames.merge(verdicts, on="ts", how="left")
 
     verdict_cols = [f"{s}_{m}" for s in _STAGES for m in ("alert", "confidence")]
+
+    # Drop rows where a core sensor or its FDIA-mirror counterpart is
+    # genuinely missing (see the long history in git: filling these with 0.0
+    # fabricated fake FDIA mismatches and collapsed normal recall to ~20%).
+    # Done BEFORE the detector replay so it only walks usable rows; the
+    # detectors' per-session state is unaffected (the dropped rows are
+    # session-start warm-up and the whole pre-bridge history).
+    _core = ["current_a", "voltage_v", "rpm", "temp_c",
+             "plc_current_a", "plc_voltage_v", "plc_rpm", "plc_temp_c"]
+    before = len(frames)
+    frames = frames.dropna(subset=[c for c in _core if c in frames.columns]).reset_index(drop=True)
+    dropped = before - len(frames)
+    if dropped:
+        print(f"[dataset] dropped {dropped} rows with a missing core sensor reading "
+              f"(startup warmup, not fabricated as 0.0)")
+
+    if replay_verdicts:
+        verdicts = _replay_verdicts(frames)
+    else:
+        verdicts = _load_verdicts_wide(db_path)
+    df = frames.merge(verdicts, on="ts", how="left")
     for col in verdict_cols:
         # 0.0 is a genuinely correct fill here -- "no alert this tick" really
-        # is the meaningful default, unlike the raw sensor columns below.
+        # is the meaningful default, unlike the raw sensor columns above.
         df[col] = df[col].fillna(0.0)
 
     feature_cols = [c for c in _RAW_FEATURES if c in df.columns] + verdict_cols
     df[feature_cols] = df[feature_cols].apply(pd.to_numeric, errors="coerce")
 
-    # Drop rows where a core sensor or its FDIA-mirror counterpart is
-    # genuinely missing. Two real causes: (1) most recorded history predates
-    # ids/bridge.py existing at all, so plc_* is NaN for the whole session --
-    # the large majority of what gets dropped; (2) startup warmup, before
-    # that tick's first Arduino reading ever arrived (collectors/base.py
-    # holds the LAST GOOD value once one exists, so a None here only means
-    # "no reading yet this session"). Filling either with 0.0 would fabricate
-    # a physically-implausible reading (0 RPM, 0V, 0C) that manufactures a
-    # fake gap against a real plc_* value or vice versa -- confirmed the hard
-    # way: training on the fabricated-zero version made normal recall
-    # collapse to ~20% (every pre-bridge/warmup "normal" row looked exactly
-    # like a fake FDIA mismatch to the model). Dropping these rows fixed it
-    # completely (accuracy 0.25 -> 0.87) -- losing pre-bridge history from
-    # training is a far smaller cost than that.
-    _core = ["current_a", "voltage_v", "rpm", "temp_c",
-             "plc_current_a", "plc_voltage_v", "plc_rpm", "plc_temp_c"]
-    before = len(df)
-    df = df.dropna(subset=[c for c in _core if c in df.columns])
-    dropped = before - len(df)
-    if dropped:
-        print(f"[dataset] dropped {dropped} rows with a missing core sensor reading "
-              f"(startup warmup, not fabricated as 0.0)")
+    # Rolling spread of each PLC mirror register (see ids/ml/features.py --
+    # the live detector computes the identical thing tick by tick). Computed
+    # after the core-sensor drop, per contiguous recording (a >2 s ts gap
+    # starts a new group), so a window never straddles two sessions.
+    df = df.sort_values("ts").reset_index(drop=True)
+    group = (df["ts"].diff() > MIRROR_STD_GAP_S).cumsum()
+    for name, col in MIRROR_STD_FEATURES.items():
+        df[name] = df.groupby(group)[col].transform(_rolling_std_exact)
+    feature_cols = feature_cols + list(MIRROR_STD_FEATURES)
 
     return df[["ts", "label"] + feature_cols]
 
