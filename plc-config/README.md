@@ -129,7 +129,11 @@ own dashboard — the IDS operator view, separate from any SCADA/PLC HMI.
 > Practical consequence: the IDS laptop must sit close enough to the motor bench to run the
 > USB-TTL and Arduino cables (fine for a single-table lab setup).
 
-## Protocol scope — Modbus first, IEC 104 deferred
+## Protocol scope — Modbus first, IEC 104 outstation added (Tier A, 2026-10-12)
+
+> Update: a separate IEC 104 outstation now exists in `outstation/` (single command, type 45, to coil 0). It is
+> verified against a simulated coil only; detection and enforcement for IEC 104 are not built. The text below is the
+> original reasoning and is kept for the record.
 
 The full pipeline (target, IDS, attack scripts, physics validation) is built on **Modbus TCP
 first**. IEC 60870-5-104 (Type 45 / C_SC_NA_1 single command) is a project goal but is
