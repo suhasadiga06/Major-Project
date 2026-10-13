@@ -82,7 +82,13 @@ it, which is why a run can take a second longer.
 
 ## Where to run it
 
-* **On the Pi, next to OpenPLC** (the realistic place): `--plc-host 127.0.0.1`. `c104` publishes wheels for
+* **On the Pi, next to OpenPLC** (the realistic place, and what was deployed): `--plc-host 127.0.0.1`. Tested on a 64-bit
+  Raspberry Pi running Debian 13 with Python 3.13 (`aarch64`, prebuilt wheel, no compiling). The repository is private
+  and the Pi has no GitHub login, so the files were sent over SSH:
+  `git archive --format=tar <branch> outstation ids/__init__.py ids/config.py ids/config.yaml requirements.txt | ssh scada@<Pi> 'mkdir -p ~/scada-iec104 && tar -x -C ~/scada-iec104'`,
+  then `bash outstation/setup_pi.sh` on the Pi, then start it detached with
+  `PYTHONUNBUFFERED=1 setsid nohup python -m outstation.iec104_outstation --plc-host 127.0.0.1 --allow <IDS laptop IP> 127.0.0.1 > outstation.log 2>&1 < /dev/null &`.
+  It does not survive a Pi reboot (no service installed). `c104` publishes wheels for
   64-bit ARM, Windows and x86-64 **but not 32-bit ARM**. Check `uname -m` on the Pi: `aarch64` installs with pip;
   `armv7l` has to build from source (`sudo apt install cmake build-essential python3-dev`, then `pip install c104`),
   which works but is slow on a Pi 3. Open TCP 2404 in the Pi's firewall if one is active.
@@ -107,4 +113,8 @@ effect is checked by Stage 6.
   correctly flagged as `state_mismatch_current`. IDS findings: Stages 1/2/3/5 stay silent; Stage 6 gives a brief
   `fdia_*_mismatch` burst 1.1-1.6 s after the ON edge (mirror lag during spin-up; the Modbus/HMI start does the same);
   Stage 4 raises `connection_flood` while the outstation holds its Modbus connection (it takes the port-502 connection
-  count from 6 to 7, above `tcp_conns_max`). Not yet run on the Pi itself.
+  count from 6 to 7, above `tcp_conns_max`). Deployed on the Pi on 2026-10-13 and tested from the IDS laptop (`python -m outstation.iec104_client ... --host <Pi IP>`):
+  ON/OFF started and stopped the motor (2.21 A inrush, ~0.74 A, ~16,700 RPM) with all seven IDS stages OK throughout.
+  Running there removes the Stage 4 `connection_flood` (the outstation's Modbus connection is local to the Pi) and
+  the Stage 6 spin-up blip did not recur (it appeared on 2 of 3 starts, so it is intermittent mirror lag, not
+  protocol-related).

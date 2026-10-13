@@ -5,7 +5,7 @@
 #
 # It creates .venv-outstation, installs c104 + pymodbus + PyYAML, and runs the read-only doctor against the local OpenPLC.
 # It does NOT start the outstation, enable a service, open a firewall port or send any command.
-# UNTESTED on the Pi as of 2026-10-12 (written without Pi access): read it, then run it.
+# Tested on the Pi 2026-10-13 (aarch64, Debian 13, Python 3.13): installs cleanly from prebuilt wheels.
 set -euo pipefail
 
 ARCH="$(uname -m)"
