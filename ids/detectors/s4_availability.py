@@ -27,6 +27,8 @@ rather than guessing.
 """
 from __future__ import annotations
 
+import time
+
 from ..frame import FeatureFrame
 from .base import Detector, Verdict
 
@@ -37,12 +39,26 @@ class Availability(Detector):
     HB_PERSIST_TICKS = 3  # ~300 ms at 10 Hz; see check() below
     _hb_streak = 0
 
+    def __init__(self, cfg: dict) -> None:
+        super().__init__(cfg)
+        self._born = time.monotonic()
+
     def check(self, frame: FeatureFrame) -> Verdict:
         th = self.th
         severities: dict[str, float] = {}
 
         if frame.heartbeat_frozen:
             severities["heartbeat_frozen"] = 1.0
+
+        # PLC unreachable: the poller keeps serving its last good reading and only ages it, so without this check a PLC
+        # that has rebooted, crashed or dropped off the network leaves every stage reading OK on frozen data (found
+        # 2026-10-13 after a Pi reboot; the recordings of 18-19 Sep also contain such stretches). The age is wall-clock
+        # time, and the detector must have been alive for as long as the limit, so the first moments after start-up
+        # (nothing read yet) are not an alert.
+        limit = th.get("plc_unreachable_after_s", 0)
+        age = frame.coil0_cmd_age
+        if limit > 0 and age is not None and age > limit and (time.monotonic() - self._born) > limit:
+            severities["plc_unreachable"] = 1.0
 
         # heartbeat_rate is measured per tick from poller.py's own poll timing,
         # which jitters. A single out-of-band tick is noise (it fired on lone
@@ -76,6 +92,7 @@ class Availability(Detector):
             confidence=confidence,
             heartbeat_rate=frame.heartbeat_rate,
             heartbeat_frozen=frame.heartbeat_frozen,
+            plc_data_age_s=None if frame.coil0_cmd_age in (None, float("inf")) else round(frame.coil0_cmd_age, 1),
             poll_rate=frame.poll_rate,
             write_rate=frame.write_rate,
             tcp_conns=frame.tcp_conns,

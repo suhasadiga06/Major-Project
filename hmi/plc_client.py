@@ -38,7 +38,8 @@ class PLCClient:
         self.hr_rpm = cfg["hr_rpm"]
         self.hr_temp = cfg["hr_temp"]
         self.hr_power = cfg["hr_power"]
-        self._client = ModbusTcpClient(self.ip, port=self.port)
+        # reconnect_delay=0: pymodbus's own reconnect back-off grows to 300 s and never recovered after a Pi reboot
+        self._client = ModbusTcpClient(self.ip, port=self.port, timeout=3, reconnect_delay=0)
         self._lock = threading.Lock()
 
     def _ensure_connected(self) -> bool:
@@ -66,6 +67,14 @@ class PLCClient:
         }
 
     def status(self) -> dict:
+        try:
+            return self._status()
+        except Exception:  # noqa: BLE001 -- a dead link must show as "not connected", not an HTTP 500
+            self._client.close()
+            return {"connected": False, "running": None, "heartbeat": None,
+                    "voltage_v": None, "current_a": None, "rpm": None, "temp_c": None, "power_w": None}
+
+    def _status(self) -> dict:
         with self._lock:
             empty_sensors = {"voltage_v": None, "current_a": None, "rpm": None, "temp_c": None, "power_w": None}
             if not self._ensure_connected():
@@ -88,13 +97,17 @@ class PLCClient:
             }
 
     def set_motor(self, on: bool) -> bool:
-        with self._lock:
-            if not self._ensure_connected():
-                return False
-            result = self._client.write_coil(
-                self.coil_ssr, on, device_id=self.device_id
-            )
-            return not result.isError()
+        try:
+            with self._lock:
+                if not self._ensure_connected():
+                    return False
+                result = self._client.write_coil(
+                    self.coil_ssr, on, device_id=self.device_id
+                )
+                return not result.isError()
+        except Exception:  # noqa: BLE001
+            self._client.close()
+            return False
 
     def close(self) -> None:
         self._client.close()

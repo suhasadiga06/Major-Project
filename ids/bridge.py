@@ -30,6 +30,7 @@ import threading
 import time
 
 from pymodbus.client import ModbusTcpClient
+from pymodbus.exceptions import ModbusIOException
 
 from .collectors.arduino import ArduinoCollector
 
@@ -51,7 +52,8 @@ class FDIABridge:
         self.hr_power = plc["hr_power"]
 
         self._arduino = arduino
-        self._client = ModbusTcpClient(self.ip, port=self.port)
+        # reconnect_delay=0: pymodbus's own reconnect back-off grows to 300 s and never recovered after a Pi reboot
+        self._client = ModbusTcpClient(self.ip, port=self.port, timeout=3, reconnect_delay=0)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._prev_write_ok: bool | None = None
@@ -76,6 +78,7 @@ class FDIABridge:
                 self._write_once()
             except Exception:  # noqa: BLE001 -- a bridge glitch must not kill the pipeline
                 log.exception("bridge write failed; retrying next cycle")
+                self._client.close()   # drop a dead socket so the next cycle reconnects
             self._stop.wait(period)
 
     def _write_once(self) -> None:
@@ -117,6 +120,8 @@ class FDIABridge:
 
         result = self._client.write_registers(base, values, device_id=self.device_id)
         write_ok = not result.isError()
+        if isinstance(result, ModbusIOException):
+            self._client.close()
         # Transition-only logging, same reasoning as poller.py's mirror-read
         # log -- this was log.debug (invisible at default INFO level), so a
         # persistently failing bridge write looked identical to "no error at

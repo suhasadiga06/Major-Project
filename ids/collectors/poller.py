@@ -24,6 +24,7 @@ import logging
 import time
 
 from pymodbus.client import ModbusTcpClient
+from pymodbus.exceptions import ModbusIOException
 
 from .base import Collector
 
@@ -62,7 +63,12 @@ class PollerCollector(Collector):
         self._block_base = min(self._mirror_regs.values())
         self._block_count = max(self._mirror_regs.values()) - self._block_base + 1
 
-        self._client = ModbusTcpClient(self.ip, port=self.port)
+        # reconnect_delay=0 turns OFF pymodbus's own background reconnect, whose back-off doubles up to 300 s: after a
+        # PLC outage of about a minute (a Pi reboot) it stopped retrying for minutes and the poller never recovered
+        # (reproduced 2026-10-13: a 25 s outage recovered, a 90 s outage did not within 120 s). We reconnect ourselves,
+        # once per poll, in _poll_once().
+        self._client = ModbusTcpClient(self.ip, port=self.port, timeout=3, reconnect_delay=0)
+        self._link_ok: bool | None = None
         self._prev_hb: int | None = None
         self._prev_hb_ts: float | None = None
         self._last_hb_change_ts: float | None = None
@@ -84,13 +90,27 @@ class PollerCollector(Collector):
     def _run(self) -> None:
         period = 1.0 / self.poll_hz
         while not self._stop.is_set():
-            self._poll_once()
+            try:
+                self._poll_once()
+            except Exception as exc:  # noqa: BLE001 -- any link failure: drop the socket so the next poll reconnects
+                self._link_failed(exc)
             self._stop.wait(period)
+
+    def _link_failed(self, err) -> None:
+        if self._link_ok is not False:           # log the transition, not every poll
+            log.warning("PLC link lost (%s); closing the socket and reconnecting on every poll", err)
+        self._link_ok = False
+        self._client.close()
+
+    def _link_up(self) -> None:
+        if self._link_ok is False:
+            log.info("PLC link restored")
+        self._link_ok = True
 
     def _poll_once(self) -> None:
         if not self._client.connected and not self._client.connect():
-            log.debug("PLC unreachable at %s:%s", self.ip, self.port)
-            return  # snapshot() keeps the last good reading, aging it
+            self._link_failed(f"cannot connect to {self.ip}:{self.port}")
+            return  # snapshot() keeps the last good reading, aging it (Stage 4 alerts plc_unreachable once it is stale)
 
         coil = self._client.read_coils(self.coil_ssr, count=1, device_id=self.device_id)
 
@@ -103,6 +123,10 @@ class PollerCollector(Collector):
         regs = self._client.read_holding_registers(
             self._block_base, count=self._block_count, device_id=self.device_id
         )
+        for resp in (coil, regs):                # a timeout/IO failure is a dead link, not "mirror registers unavailable"
+            if isinstance(resp, ModbusIOException):
+                self._link_failed(resp)
+                return
         mirror_available = not regs.isError()
         # Logged only on a True<->False transition (not every tick at
         # poll_hz) -- this used to be silent (log.debug, invisible at the
@@ -132,6 +156,7 @@ class PollerCollector(Collector):
             log.debug("Modbus read error: coil=%s registers=%s", coil, regs)
             return
 
+        self._link_up()
         now = time.time()
         coil0_cmd = bool(coil.bits[0])
 

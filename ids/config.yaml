@@ -126,6 +126,7 @@ thresholds:
   heartbeat_rate_min_per_s: 20
   heartbeat_rate_max_per_s: 90
   heartbeat_frozen_after_s: 1.0
+  plc_unreachable_after_s: 3.0   # Stage 4: no fresh PLC read for this long = alert plc_unreachable (a reboot/crash/network drop)
   # poll_rate/tcp_conns/tcp_syn_rate: calibrated -- idle-session traffic
   # (this IDS's own poller.py + hmi/'s status polling, no attack running)
   # measured poll_rate up to 37/s, tcp_conns up to 4, tcp_syn_rate up to 3/s
