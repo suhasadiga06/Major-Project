@@ -132,7 +132,8 @@ own dashboard — the IDS operator view, separate from any SCADA/PLC HMI.
 ## Protocol scope — Modbus first, IEC 104 outstation added (Tier A, 2026-10-12)
 
 > Update: a separate IEC 104 outstation now exists in `outstation/` (single command, type 45, to coil 0). It is
-> verified against a simulated coil only; detection and enforcement for IEC 104 are not built. The text below is the
+> verified live on 2026-10-13 against this PLC and deployed on the Pi, writing through the Security Gateway (see
+> `outstation/README.md`); IEC 104 detection and gateway enforcement on port 2404 are not built. The text below is the
 > original reasoning and is kept for the record.
 
 The full pipeline (target, IDS, attack scripts, physics validation) is built on **Modbus TCP

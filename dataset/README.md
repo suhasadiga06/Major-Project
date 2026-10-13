@@ -14,6 +14,18 @@ laptop or a new Claude account. The repo is private.
 Not included, on purpose: `ids/config.local.yaml` (per-machine IPs and COM port;
 regenerate with `python -m ids.netfix`).
 
+## Refresh the snapshot (after new recordings, labelling or a retrain)
+
+```
+python dataset/snapshot.py --dry-run     # what would change
+python dataset/snapshot.py               # then commit dataset/
+```
+
+It gzips `data/ids.db` through SQLite's backup API (safe to run while
+`ids.run` is writing), copies new or changed parquet frames and the model, and
+updates the counts and date range in this file. Snapshot files no longer
+present in `data/` are left alone -- this is a backup, not a mirror.
+
 ## Restore on a new machine
 
 ```

@@ -119,9 +119,19 @@ def main(argv: list[str] | None = None) -> int:
         sniff_if = _ask("Network adapter holding that IP", interface_for_ip(ids_host), auto)
         arduino = _ask("Arduino COM port", find_arduino_port(), auto)
 
+        # Keep any extra allowlist entries added by hand (e.g. the Pi's
+        # tailnet IP, which the IEC 104 outstation's gateway route needs);
+        # only the PREVIOUS ids_host is dropped, since that is the stale one.
+        old_net = {}
+        if LOCAL_CONFIG_PATH.exists():
+            old_net = (yaml.safe_load(LOCAL_CONFIG_PATH.read_text(encoding="utf-8")) or {}).get("network") or {}
+        extras = [ip for ip in old_net.get("allowlist") or []
+                  if ip not in (old_net.get("ids_host"), ids_host)]
+        if extras:
+            print(f"[..] keeping extra allowlist entries: {', '.join(extras)}  (remove by hand if stale)")
         local.setdefault("network", {}).update(
             ids_host=ids_host,
-            allowlist=[ids_host],           # always in sync with ids_host, by construction
+            allowlist=[ids_host, *extras],  # ids_host always first, by construction
             sniff_interface=sniff_if,
         )
         if arduino:

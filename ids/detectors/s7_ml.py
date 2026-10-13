@@ -1,4 +1,4 @@
-"""Stage 7 -- ML (Random Forest), per docs/detection-design.md: "supervised
+"""Stage 7 -- ML (ExtraTrees; a Random Forest until 2026-10-08), per docs/detection-design.md: "supervised
 classifier over engineered features from stages 1-6." That's the reason
 this detector's check() signature isn't like the other six -- it needs
 THIS SAME TICK's s1-s6 verdicts as part of its own input, since that's
@@ -24,7 +24,10 @@ Taken OFF shadow mode 2026-09-18 (ids/run.py now passes shadow_stages=
 frozenset()), after two dataset bugs were found and fixed (a burst-attack
 labeling bug in ids/ml/dataset.py's _BURST_EVIDENCE, and a
 fillna(0.0)-fabricating-FDIA-mismatches bug) and the model retrained:
-accuracy 0.94, normal precision 0.97 / recall 0.95, macro F1 0.87. Real
+accuracy 0.94, normal precision 0.97 / recall 0.95, macro F1 0.87 (that
+model is superseded: the deployed one is ExtraTrees, 200 trees, balanced,
+min_samples_leaf=100, 40 features, hold-out macro-F1 0.687 and
+leave-one-day-out 0.31/0.56/0.33 -- reports/final/ch4.md). Real
 residual risk accepted deliberately, not overlooked: this is still a
 same-testbed, few-session dataset (nowhere near the design doc's "6-12h of
 varied normal operation"), and two attack types (unauthorized_write,

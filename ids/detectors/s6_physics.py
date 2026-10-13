@@ -1,8 +1,8 @@
 """Stage 6 -- physics validation, sub-checks 6a (state consistency), 6b
 (transient signature), 6c (electrical self-consistency), and 6e
 (independent-vs-reported / FDIA). See docs/detection-design.md Section 5 for
-the full five-sub-check design; 6d (thermal model) needs a much longer
-recording to fit real time constants from and isn't built yet.
+the full five-sub-check design; 6d (thermal model) is out of scope (CLAUDE.md
+"FINAL SCOPE": the DHT11 is too coarse to add independent evidence).
 
 6a/6b (see their own comments below) cross-check frame.coil0_cmd against the
 DIRECT sensor readings (current_a, rpm) -- signals a network attacker cannot
@@ -44,6 +44,15 @@ class PhysicsValidation(Detector):
         super().__init__(cfg)
         # Has |rpm_rate| shown real movement since the last coil0_edge?
         self._transient_seen = False
+        # Has the FDIA mirror ever held a non-zero value this session? At
+        # IDS start-up (or after a PLC reboot zeroes %QW1-%QW5) the poller
+        # reads all-zero mirror registers until the bridge's first write,
+        # which 6c/6e saw as a multi-tick fdia_temp_mismatch and could latch
+        # the gateway lockdown (seen live 2026-10-13 at 14:22 and 15:51).
+        # Only the session's FIRST all-zero stretch is skipped: once a real
+        # value has been seen, an all-zero mirror is checked like any other
+        # (so an attacker zeroing the registers later is still caught).
+        self._mirror_written = False
 
     def _settling_grace(self, cmd: bool) -> float:
         key = "state_grace_rpm_up_s" if cmd else "state_grace_rpm_down_s"
@@ -106,7 +115,10 @@ class PhysicsValidation(Detector):
                     evidence["rpm_rate"] = frame.rpm_rate
 
         # --- 6c/6e: only meaningful once the bridge has written something recent ---
-        if frame.plc_mirror_age <= th["plc_mirror_max_age_s"]:
+        if not self._mirror_written:
+            mirror = (frame.plc_voltage_v, frame.plc_current_a, frame.plc_rpm, frame.plc_temp_c, frame.plc_power_w)
+            self._mirror_written = any(v not in (None, 0, 0.0) for v in mirror)
+        if self._mirror_written and frame.plc_mirror_age <= th["plc_mirror_max_age_s"]:
             # 6c -- reported apparent power vs reported voltage * reported current
             if frame.plc_power_w is not None and frame.plc_voltage_v is not None and frame.plc_current_a is not None:
                 expected_power = frame.plc_voltage_v * frame.plc_current_a

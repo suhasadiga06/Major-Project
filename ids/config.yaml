@@ -8,11 +8,10 @@ plc:
   unit_id: 1              # TODO: confirm in OpenPLC Settings
   coil_ssr: 0             # %QX0.0  SSR_Control  (R/W)  -- the attack target
   hr_heartbeat: 0         # %QW0    Heartbeat    (R)    -- free-running 0..30000
-  # FDIA target (plc-config/README.md "FDIA target" section) -- NOT YET
-  # DEPLOYED to the Pi as of 2026-09-17. These addresses match the new
-  # registers added to plc-config/scada_target.st, but that program hasn't
-  # been uploaded/compiled/started there yet -- ids/bridge.py and Stage 6c/6e
-  # will fail Modbus reads/writes against these until it is.
+  # FDIA target (plc-config/README.md "FDIA target" section). Declared in
+  # plc-config/scada_target.st; OpenPLC's Modbus server accepts reads/writes
+  # on %QW1-%QW5 even under a program that does not declare them (verified
+  # live 2026-09-17), so ids/bridge.py and Stage 6c/6e work either way.
   hr_voltage: 1            # %QW1  Voltage_x10        (R/W) -- volts * 10
   hr_current: 2            # %QW2  Current_x100       (R/W) -- amps * 100
   hr_rpm: 3                # %QW3  RPM_raw            (R/W) -- rpm, unscaled
@@ -179,8 +178,10 @@ thresholds:
   # Each comparison is `abs(reported - truth) > max(floor, truth * pct)`.
   plc_mirror_max_age_s: 5.0   # ids/bridge.py writes at 2Hz; anything older than this is a dead/disconnected bridge, not FDIA
   # Settling grace after a coil edge for the voltage/current/temp mirror comparisons (mirror lag 0.11-0.60 s,
-  # median 0.43 s, over 8 clean recorded edges; 1.0 s covers the worst case with margin).
-  fdia_edge_grace_s: 1.0
+  # median 0.43 s, over 8 clean recorded edges). Was 1.0 s (R1, 2026-10-06); widened to 1.5 s on 2026-10-13 after
+  # replay showed live spin-ups still mismatching 1.1-1.6 s after the edge (3 false lockdown latches on 13 Oct,
+  # 11 on 18 Sep at 1.0 s; 0 edge latches at 1.5 s; attack-day lockdowns on 19 Sep / 8 Oct unchanged).
+  fdia_edge_grace_s: 1.5
   fdia_voltage_tol_v: 10.0
   fdia_voltage_tol_pct: 0.10
   fdia_current_tol_a: 0.15
@@ -203,8 +204,9 @@ dashboard:
 
 # Active defense layer (see ids/gateway.py) -- a Modbus TCP proxy in front
 # of the real PLC, separate from the passive IDS pipeline above. Clients
-# (attack scripts, HMI) point at listen_port instead of plc.port directly to
-# go through it. The gateway process always runs once started; whether it
+# point at listen_port instead of plc.port to go through it: attack/lib.py
+# (ATTACK_VIA_GATEWAY=1) and the Pi's IEC 104 outstation do. The HMI
+# (hmi/plc_client.py), the poller and the bridge talk to plc.port directly. The gateway process always runs once started; whether it
 # actually ENFORCES anything is a runtime toggle (state_path), flippable
 # from the dashboard -- OFF is pure passthrough (today's proven-vulnerable
 # behaviour), ON actively rejects violations instead of only alerting on

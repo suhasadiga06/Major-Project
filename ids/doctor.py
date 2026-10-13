@@ -14,6 +14,7 @@ values (ids/config.local.yaml) for you instead of editing config.yaml by hand.
 """
 from __future__ import annotations
 
+import pathlib
 import socket
 
 from .config import CONFIG, LOCAL_CONFIG_PATH
@@ -110,6 +111,43 @@ def _check_sniff_interface() -> None:
         print("          routes to plc.ip")
 
 
+def _check_gateway_state() -> None:
+    """The toggle and lockdown as the gateway will actually read them, plus the
+    one allowlist entry that is easy to forget: the Pi's own address, which the
+    IEC 104 outstation needs when it writes through the gateway (see
+    outstation/README.md). Without it, every IEC command is refused by Rule A
+    the moment the gateway is ON -- and the refusal looks like a protocol fault."""
+    import json
+
+    state_path = pathlib.Path(CONFIG["gateway"]["state_path"])
+    if not state_path.exists():
+        print(f"[INFO] no {state_path} yet -- the gateway starts OFF (pure passthrough)")
+        enabled = lockdown = False
+    else:
+        try:
+            state = json.loads(state_path.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"[FAIL] {state_path} is unreadable ({exc}) -- the gateway would recreate it as OFF")
+            return
+        enabled = bool(state.get("security_enabled", False))
+        lockdown = bool(state.get("lockdown", False))
+        print(f"[INFO] Security Gateway is {'ON (enforcing)' if enabled else 'OFF (pure passthrough)'}"
+              f"{', LOCKDOWN LATCHED -- all writes refused' if lockdown else ''}")
+        if lockdown:
+            print("       -> clear it from the dashboard, or switch the gateway OFF")
+
+    plc_ip = CONFIG["plc"]["ip"]
+    if plc_ip in CONFIG["network"]["allowlist"]:
+        print(f"[PASS] the PLC's own IP {plc_ip!r} is allowlisted (the Pi's IEC 104 outstation can write"
+              " through the gateway)")
+    else:
+        level = "FAIL" if enabled else "WARN"
+        print(f"[{level}] the PLC's IP {plc_ip!r} is NOT in network.allowlist")
+        print("       -> only matters if the Pi runs the IEC 104 outstation through the gateway;")
+        print(f"          with the gateway ON, Rule A refuses its writes. Add {plc_ip!r} to")
+        print("          network.allowlist in ids/config.local.yaml and restart `python -m ids.run`.")
+
+
 def main() -> None:
     print("=== SCADA IDS preflight ===")
     if not LOCAL_CONFIG_PATH.exists():
@@ -118,6 +156,7 @@ def main() -> None:
     _check_allowlist()
     _check_arduino()
     _check_sniff_interface()
+    _check_gateway_state()
     print("============================")
 
 

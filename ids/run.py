@@ -2,14 +2,14 @@
 
     python -m ids.run
 
-Section B, in progress: poller.py, arduino.py, sniffer.py, and Stages 1-7
-(network_policy, threshold, rate_of_change, availability, sequence_replay,
-physics_validation -- 6a/6b/6c/6e, ml_classifier) are wired in, plus
-ids/bridge.py (the FDIA target -- see plc-config/README.md) and the
-ids/dashboard/ operator view. Stage 7 runs in SHADOW MODE (see
-ids/detectors/s7_ml.py) -- computed and visible every tick, excluded from
-incident-triggering until it's retrained on a properly-sized dataset.
-Stage 6d is next per docs/detection-design.md's build order.
+Starts poller.py, arduino.py, sniffer.py and Stages 1-7 (network_policy,
+threshold, rate_of_change, availability, sequence_replay,
+physics_validation -- 6a/6b/6c/6e, ml_classifier), plus ids/bridge.py (the
+FDIA target -- see plc-config/README.md), the ids/gateway.py Security
+Gateway (when `gateway.enabled`) and the ids/dashboard/ operator view.
+Stage 7 is live (shadow_stages is empty), so its alerts count toward
+incidents. Stage 6d (thermal model) is out of scope -- see CLAUDE.md
+"FINAL SCOPE".
 """
 from __future__ import annotations
 

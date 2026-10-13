@@ -13,29 +13,28 @@ IP not in `network.allowlist` (i.e. the Kali laptop) is rejected at the
 gateway, never reaching the PLC at all -- reads and writes alike.
 
 Design maps 1:1 onto the attacks already built and live-tested against
-this PLC (see attack/README.md, CLAUDE.md):
-  RULE A (access control): reject any WRITE (function code 5/6/15/16) whose
-    source IP isn't in `network.allowlist`. Alone, this defeats
-    unauthorized_write, dos_flood's write-flood, fdia_inject, and
-    stealthy_creep -- all four are writes from a non-allowlisted host
-    (Kali), regardless of how each one is individually disguised.
-  RULE C (replay rejection): reject an exact repeat of (source IP,
-    transaction ID, PDU bytes) within `network.replay_window_s` -- the
-    same signature Stage 5 (sequence_replay) already treats as a replay.
-    Needed separately from Rule A because `replay` crafts a READ request,
-    which Rule A's write-only check doesn't touch.
+this PLC (see attack/README.md, CLAUDE.md). With `security_enabled` OFF
+none of the rules below run; with it ON they are applied in this order
+(see _decide()):
+  RULE A (access control): reject ANY request -- read or write -- whose
+    source IP isn't in `network.allowlist` (logged as
+    unauthorized_write_rejected / unauthorized_source_rejected). Alone,
+    this defeats unauthorized_write, dos_flood's write-flood, fdia_inject,
+    stealthy_creep and a replay sent from Kali.
   RULE L (physics-triggered lockdown): reject ALL writes, from ANY source
     (even an allowlisted one), while `lockdown` is set in the state file.
     Rules A/C only ever look at the wire (source IP, replay signature) --
     they have no sensor data, so they can't tell a legitimate write from
     one that corrupted a value the physics check (Stage 6) can prove is
     wrong. See ids/lockdown.py: it flips this flag when Stage 6 raises an
-    FDIA-class incident, closing that gap without this file ever needing
-    to know anything about physics itself. Checked BEFORE Rule A's
-    `security_enabled` gate -- lockdown is an emergency override, not part
-    of the optional on/off toggle. Reads always still pass, so the operator
-    keeps visibility while writes are blocked. Cleared from the dashboard
-    (Security Gateway panel's "Clear lockdown" control) once investigated.
+    FDIA-class alert for 3 consecutive ticks. Reads still pass, so the
+    operator keeps visibility while writes are blocked. Cleared from the
+    dashboard ("Clear lockdown") or by switching the gateway OFF.
+  RULE C (replay rejection): reject an exact repeat of (source IP, source
+    port, transaction ID, PDU bytes) within `network.replay_window_s` --
+    the same per-connection signature Stage 5 (sequence_replay) uses, so
+    separate clients that each count transaction IDs from 1 are not
+    mistaken for replays.
 
 Deliberately a raw byte-level TCP proxy, not a second pymodbus server: only
 the fixed 7-byte MBAP header and the PDU's first byte (function code) need

@@ -1,4 +1,5 @@
-"""Stage 7 -- trains and evaluates the Random Forest classifier.
+"""Stage 7 -- trains and evaluates the classifier (ExtraTrees since 2026-10-08;
+was a Random Forest -- see the estimator comment in main()).
 
     python -m ids.ml.train
 
@@ -75,7 +76,7 @@ import pathlib
 import joblib
 import pandas as pd
 from sklearn.ensemble import ExtraTreesClassifier
-from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.metrics import classification_report, confusion_matrix, f1_score
 
 from .dataset import build_dataset, feature_columns
 
@@ -143,7 +144,7 @@ def main() -> None:
     # just a hyperparameter -- if the report/evaluation needs literally
     # "Random Forest" per the design doc, swap this back to
     # RandomForestClassifier (same import line, same fit/predict API) and
-    # re-run; the min_samples_leaf=8 tuning below is ExtraTrees-specific
+    # re-run; the min_samples_leaf tuning below is ExtraTrees-specific
     # (RandomForest's own optimum was 10, see git history).
     #
     # min_samples_leaf: re-swept for ExtraTrees specifically (its optimum
@@ -195,6 +196,28 @@ def main() -> None:
     for label, row in zip(labels, cm):
         print(f"{label[:16]:<18}" + "".join(f"{v:>16}" for v in row))
     print()
+
+    # Attack-vs-normal view of the SAME hold-out predictions. Macro-F1 alone
+    # understates what the deployed detector does: an attack tick predicted as
+    # the WRONG attack class still raises an incident, and the only error that
+    # matters operationally is an attack called normal (missed) or a normal
+    # tick called an attack (false alert). Reported alongside, not instead of,
+    # the per-class report above -- the report quotes both.
+    is_attack_true = (y_test != "normal").to_numpy()
+    is_attack_pred = (y_pred != "normal")
+    caught = int((is_attack_true & is_attack_pred).sum())
+    attacks = int(is_attack_true.sum())
+    false_alerts = int((~is_attack_true & is_attack_pred).sum())
+    normals = int((~is_attack_true).sum())
+    # 3 decimals: the report quotes macro-F1 to three (classification_report
+    # above rounds to two, which is not enough to compare models).
+    print(f"macro-F1 (hold-out): {f1_score(y_test, y_pred, average='macro', zero_division=0):.3f}\n")
+
+    print("=== attack vs normal (same hold-out) ===")
+    print(f"attack ticks flagged as some attack : {caught}/{attacks} ({caught / max(attacks, 1):.1%})")
+    print(f"normal ticks flagged as an attack   : {false_alerts}/{normals} ({false_alerts / max(normals, 1):.2%})")
+    wrong_subtype = int((is_attack_true & is_attack_pred & (y_test.to_numpy() != y_pred)).sum())
+    print(f"of those caught, wrong attack class : {wrong_subtype} (still an incident, wrong label)\n")
 
     print("=== feature importances ===")
     importances = sorted(zip(feats, clf.feature_importances_), key=lambda kv: -kv[1])

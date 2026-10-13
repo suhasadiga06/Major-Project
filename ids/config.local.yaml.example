@@ -10,6 +10,8 @@ network:
   ids_host: "172.16.10.217"     # THIS laptop's IP on the adapter that routes to the PLC
   allowlist:
     - "172.16.10.217"           # same value as ids_host; never put the attack laptop here
+    # - "100.124.77.30"         # the Pi's tailnet IP, only if its IEC 104 outstation goes through the
+    #                           # gateway; netfix keeps extra entries like this one
   sniff_interface: "Wi-Fi"      # that adapter's name ("Ethernet" when the cable is in)
 serial:
   arduino:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import socket
 import sqlite3
 import sys
 import time
@@ -95,18 +96,27 @@ def labelled_run(attack_type: str, params: dict | None = None, notes: str | None
     worked. Correlate by wall-clock time in that case, or run this script
     from the IDS laptop for a properly self-labelling capture.
     """
+    import json
+
     cfg = load_config()
     db_path = pathlib.Path(cfg["storage"]["db_path"])
     if not db_path.exists():
-        print(
-            f"[lib] {db_path} not found on this machine -- attack_runs NOT labelled. "
-            "Run this from the IDS laptop, or correlate by timestamp instead.",
-            file=sys.stderr,
-        )
-        yield None
+        # Remote (Kali) run: no database here, so append the run to a local
+        # JSON-lines log instead. Copy that file to the IDS laptop and import
+        # it with `python attack/label_remote_run.py --from-file <file>`.
+        log_path = pathlib.Path(__file__).resolve().parent / "remote_runs.jsonl"
+        record = {"attack_type": attack_type, "params": {**(params or {}), "source": "kali"},
+                  "notes": notes, "host": socket.gethostname(), "start_ts": time.time()}
+        print(f"[lib] {db_path} not found -- logging this run to {log_path} "
+              "(import it on the IDS laptop with label_remote_run.py --from-file)", file=sys.stderr)
+        try:
+            yield None
+        finally:
+            record["end_ts"] = time.time()
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, default=str) + "\n")
+            print(f"[lib] run logged: {attack_type} {record['start_ts']:.3f} -> {record['end_ts']:.3f}")
         return
-
-    import json
 
     db = sqlite3.connect(db_path)
     try:

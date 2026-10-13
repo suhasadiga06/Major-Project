@@ -211,15 +211,23 @@ def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     return label
 
 
-# Recording stretches with NO attack_runs labels: attacks run from Kali on
-# 2026-10-06 (Kali has no copy of data/ids.db, so attack/lib.py could not label
-# them) and the days between. Their frames read "normal" even where real
-# attacks were happening, which is label noise, not data -- CLAUDE.md /
-# docs say to keep them out until labelled. Same boundary the report's
-# analysis scripts use (DATA_END_TS = 2026-09-20). Pass exclude_windows=[] to
-# override once they are labelled.
+# Recording stretches kept OUT of the dataset (pass exclude_windows=[] to
+# override):
+#  1. 2026-09-20 .. 2026-10-08 00:00 UTC (05:30 IST): attacks run from Kali on
+#     2026-10-06 have no attack_runs labels (Kali has no copy of data/ids.db,
+#     so attack/lib.py could not label them). Their frames read "normal" even
+#     where real attacks were happening -- label noise, not data. Starts where
+#     the report's analysis scripts stop (DATA_END_TS = 2026-09-20); it ends
+#     before the labelled 2026-10-08 Kali session (14:10-14:22 IST), which IS
+#     part of the deployed model's training data.
+#  2. 2026-10-13 (IST): IEC 104 test day, recorded after the deployed model
+#     was trained. Contains coil-ON-with-no-current runs (a rig power fault)
+#     and a ~55 s Pi-reboot outage, all labelled "normal". Kept out so a
+#     retrain reproduces the reported model (CLAUDE.md "DATA NOTE").
 UNLABELLED_WINDOWS = [(pd.Timestamp("2026-09-20 00:00:00").timestamp(),
-                       pd.Timestamp("2026-10-08 00:00:00").timestamp())]
+                       pd.Timestamp("2026-10-08 00:00:00").timestamp()),
+                      (pd.Timestamp("2026-10-13 00:00:00", tz="Asia/Kolkata").timestamp(),
+                       pd.Timestamp("2026-10-14 00:00:00", tz="Asia/Kolkata").timestamp())]
 
 
 def _py(v):

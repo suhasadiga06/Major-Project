@@ -34,7 +34,8 @@ cat <<'EOF'
 
 next:
   source .venv-outstation/bin/activate
-  python -m outstation.iec104_outstation --plc-host 127.0.0.1 --allow <control-centre IP>
+  bash outstation/run_outstation.sh      # through the Security Gateway on the IDS laptop (the deployed setup)
+  # direct to OpenPLC, bypassing the gateway: python -m outstation.iec104_outstation --plc-host 127.0.0.1 --allow <control-centre IP>
 Then, from the IDS laptop:  python -m outstation.iec104_client status --host <Pi IP>
 Open TCP 2404 in the Pi's firewall only if one is active (e.g. sudo ufw allow from <IDS laptop IP> to any port 2404).
 EOF

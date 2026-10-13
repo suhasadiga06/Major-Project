@@ -1,5 +1,11 @@
 # SCADA IDS — Detection Pipeline Design
 
+> **As-built note (2026-10-13).** This is the original design and is kept as written. Where the built system differs:
+> the PZEM-004T was abandoned — current and voltage come from the Arduino hub (ACS712 + ZMPT101B), so there is no
+> true PF and Stage 6c checks the apparent-power identity only; Stage 6d (thermal model) is out of scope (DHT11 too
+> coarse); the FDIA mirror uses holding registers, not input registers; Stage 7 is an ExtraTrees classifier. See
+> CLAUDE.md and `reports/final/` for the current state.
+
 Multi-stage intrusion detection for the SCADA Modbus/OpenPLC testbed (one SSR-driven
 motor load). The IDS fuses **passive Modbus TCP monitoring** with an **independent physical
 view** of the motor (current/voltage/power, shaft speed, temperature) and runs seven

@@ -31,3 +31,6 @@ data/ids.db-shm
 
 # banner print-size PNGs (10800x7200, ~3 MB each): regenerate with reports/banner/export.ps1
 reports/banner/*_print.png
+
+# Kali-side attack run log (attack/lib.py) -- copied to the IDS laptop and imported, not committed
+attack/remote_runs.jsonl

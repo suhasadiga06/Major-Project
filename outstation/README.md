@@ -29,7 +29,8 @@ pip install c104                 # also in requirements.txt (pymodbus is already
 # no PLC, no motor: an in-memory coil (use this for every test and demo rehearsal)
 python -m outstation.iec104_outstation --backend sim --listen-ip 127.0.0.1
 
-# the real PLC (plc.ip / unit_id / coil from ids/config.yaml; override with --plc-host)
+# the real PLC (plc.ip / unit_id / coil from ids/config.yaml; override with --plc-host).
+# Direct to port 502 like this BYPASSES the Security Gateway -- see "Writing through the Security Gateway" below.
 python -m outstation.iec104_outstation --allow <control-centre IP>
 ```
 
@@ -54,8 +55,8 @@ python -m outstation.iec104_client off    --host 127.0.0.1                      
 python -m outstation.iec104_client on     --host 127.0.0.1 --yes
 ```
 
-To run it on the Pi instead, `bash outstation/setup_pi.sh` installs the dependencies (read it first: it has not been
-run on the Pi yet) and runs the doctor locally.
+To run it on the Pi instead, `bash outstation/setup_pi.sh` installs the dependencies (tested on the Pi 2026-10-13)
+and runs the doctor locally; then start it with `outstation/run_outstation.sh` (through the gateway, see below).
 
 ## Behaviour of the outstation
 
@@ -82,7 +83,8 @@ it, which is why a run can take a second longer.
 
 ## Where to run it
 
-* **On the Pi, next to OpenPLC** (the realistic place, and what was deployed): `--plc-host 127.0.0.1`. Tested on a 64-bit
+* **On the Pi, next to OpenPLC** (the realistic place, and where it is deployed). First tested direct to OpenPLC
+  (`--plc-host 127.0.0.1`); the deployed setup now writes through the gateway instead (next section). Tested on a 64-bit
   Raspberry Pi running Debian 13 with Python 3.13 (`aarch64`, prebuilt wheel, no compiling). The repository is private
   and the Pi has no GitHub login, so the files were sent over SSH:
   `git archive --format=tar <branch> outstation ids/__init__.py ids/config.py ids/config.yaml requirements.txt | ssh scada@<Pi> 'mkdir -p ~/scada-iec104 && tar -x -C ~/scada-iec104'`,
@@ -107,8 +109,12 @@ Start at boot without `sudo` (user crontab; the 45 s delay lets OpenPLC come up 
 
 ```bash
 ( crontab -l 2>/dev/null | grep -v run_outstation.sh ; echo '@reboot sleep 45 && /bin/bash /home/scada/scada-iec104/outstation/run_outstation.sh' ) | crontab -
-``` `c104` publishes wheels for
-  64-bit ARM, Windows and x86-64 **but not 32-bit ARM**. Check `uname -m` on the Pi: `aarch64` installs with pip;
+```
+
+`run_outstation.sh` defaults `GATEWAY_HOST` and `ALLOW` to the IDS laptop's tailnet IP (100.111.93.79). If that
+laptop's address changes, edit the defaults on the Pi or set the variables in the crontab line.
+
+* **32-bit ARM:** `c104` publishes wheels for 64-bit ARM, Windows and x86-64 **but not 32-bit ARM**. Check `uname -m` on the Pi: `aarch64` installs with pip;
   `armv7l` has to build from source (`sudo apt install cmake build-essential python3-dev`, then `pip install c104`),
   which works but is slow on a Pi 3. Open TCP 2404 in the Pi's firewall if one is active.
 * **On the IDS laptop** (works today, no Pi changes): run it with the defaults. It is still a separate outstation
@@ -134,6 +140,7 @@ effect is checked by Stage 6.
   Stage 4 raises `connection_flood` while the outstation holds its Modbus connection (it takes the port-502 connection
   count from 6 to 7, above `tcp_conns_max`). Deployed on the Pi on 2026-10-13 and tested from the IDS laptop (`python -m outstation.iec104_client ... --host <Pi IP>`):
   ON/OFF started and stopped the motor (2.21 A inrush, ~0.74 A, ~16,700 RPM) with all seven IDS stages OK throughout.
-  Running there removes the Stage 4 `connection_flood` (the outstation's Modbus connection is local to the Pi) and
+  Running there (direct to OpenPLC) removed the Stage 4 `connection_flood` (the outstation's Modbus connection was local
+  to the Pi; through the gateway, the gateway's own port-502 connection replaces it -- not re-measured) and
   the Stage 6 spin-up blip did not recur (it appeared on 2 of 3 starts, so it is intermittent mirror lag, not
   protocol-related).
