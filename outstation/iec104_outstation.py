@@ -68,7 +68,8 @@ class ModbusBackend:
         from pymodbus.client import ModbusTcpClient
 
         self.host, self.port, self.unit_id, self.coil = host, port, unit_id, coil
-        self._client = ModbusTcpClient(host, port=port, timeout=2)
+        # reconnect_delay=0: pymodbus's own reconnect back-off grows to 300 s and never recovered after a PLC reboot
+        self._client = ModbusTcpClient(host, port=port, timeout=2, reconnect_delay=0)
         self._lock = threading.Lock()
 
     def _ensure(self) -> bool:
@@ -80,7 +81,10 @@ class ModbusBackend:
                 if not self._ensure():
                     return None
                 rr = self._client.read_coils(self.coil, count=1, device_id=self.unit_id)
-                return None if rr.isError() else bool(rr.bits[0])
+                if rr.isError():
+                    self._client.close()          # drop a dead socket; the next call reconnects
+                    return None
+                return bool(rr.bits[0])
             except Exception as exc:  # noqa: BLE001 -- a PLC glitch must not kill the outstation
                 log.warning("PLC read failed: %s", exc)
                 self._client.close()
@@ -92,7 +96,10 @@ class ModbusBackend:
                 if not self._ensure():
                     return False
                 rr = self._client.write_coil(self.coil, value, device_id=self.unit_id)
-                return not rr.isError()
+                if rr.isError():
+                    self._client.close()
+                    return False
+                return True
             except Exception as exc:  # noqa: BLE001
                 log.warning("PLC write failed: %s", exc)
                 self._client.close()
