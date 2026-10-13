@@ -101,9 +101,10 @@ effect is checked by Stage 6.
 * The library sends no negative reply for a command to an unknown station address, so the client may report
   success for a mis-addressed command; nothing is forwarded to the PLC, and the client prints the coil state the
   outstation reports after every command so the true result is visible.
-* Verified live on 2026-10-13, with the outstation running on the IDS laptop and the PLC reached over Modbus: `status`,
-  `off`, then `on` and `off` again switched coil 0 (positive confirmation each time, coil state read back directly over
-  Modbus). The motor did NOT run during ON (sensors: 0.07 A, 0 RPM; repeated with mains confirmed on, cause still open -- the coil does switch, so the fault is
-  between OpenPLC's output and the motor, not in the IEC 104 path);
-  the IDS Stage 6 flagged it as `state_mismatch_current` after its ~2 s grace, as designed. A normal ON that runs the
-  motor has not been verified. Not yet run on the Pi itself.
+* Verified live on 2026-10-13 (outstation on the IDS laptop, PLC over Modbus, IDS running): `status`, `off`, then `on` and `off`
+  each got a positive confirmation, coil 0 was read back over Modbus, and the motor started (2.11 A inrush, ~0.75 A,
+  ~16,650 RPM) and stopped. Two earlier runs showed no motor current because of a rig power fault, which Stage 6
+  correctly flagged as `state_mismatch_current`. IDS findings: Stages 1/2/3/5 stay silent; Stage 6 gives a brief
+  `fdia_*_mismatch` burst 1.1-1.6 s after the ON edge (mirror lag during spin-up; the Modbus/HMI start does the same);
+  Stage 4 raises `connection_flood` while the outstation holds its Modbus connection (it takes the port-502 connection
+  count from 6 to 7, above `tcp_conns_max`). Not yet run on the Pi itself.
