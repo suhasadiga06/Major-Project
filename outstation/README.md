@@ -103,6 +103,7 @@ effect is checked by Stage 6.
   outstation reports after every command so the true result is visible.
 * Verified live on 2026-10-13, with the outstation running on the IDS laptop and the PLC reached over Modbus: `status`,
   `off`, then `on` and `off` again switched coil 0 (positive confirmation each time, coil state read back directly over
-  Modbus). The motor did NOT run during ON (sensors: 0.07 A, 0 RPM, so the rig's mains/SSR supply was apparently off);
+  Modbus). The motor did NOT run during ON (sensors: 0.07 A, 0 RPM; repeated with mains confirmed on, cause still open -- the coil does switch, so the fault is
+  between OpenPLC's output and the motor, not in the IEC 104 path);
   the IDS Stage 6 flagged it as `state_mismatch_current` after its ~2 s grace, as designed. A normal ON that runs the
   motor has not been verified. Not yet run on the Pi itself.
