@@ -35,7 +35,7 @@ Dev via Claude Code (native installer) on both Kali and a Windows machine (git s
 
 ## Protocol scope
 - Build the full pipeline on Modbus TCP first (target + IDS + attack scripts + physics validation)
-- IEC 104 Type 45 (C_SC_NA_1): **Tier A built 2026-10-12** -- `outstation/` is a separate outstation (the `c104` library, i.e. lib60870) that turns a single command into a Modbus write of coil 0, so the SSR still switches through OpenPLC. Verified against an in-memory coil only (8 loopback tests); NOT yet run against the real PLC (it was unreachable). NOT built: IEC 104 detection in the sniffer/Stage 1, a gateway for port 2404, attack scripts, ML training on 104 traffic -- the report/banners/poster do not claim any of it. See `outstation/README.md`.
+- IEC 104 Type 45 (C_SC_NA_1): **Tier A built 2026-10-12** -- `outstation/` is a separate outstation (the `c104` library, i.e. lib60870) that turns a single command into a Modbus write of coil 0, so the SSR still switches through OpenPLC. Verified with 8 loopback tests (in-memory coil) AND live on 2026-10-13: IEC 104 OFF then ON then OFF from `iec104_client` through the outstation (run on the IDS laptop, PLC over Modbus) switched coil 0 on the real PLC and ran the motor for a few seconds; not yet run from the Pi itself. NOT built: IEC 104 detection in the sniffer/Stage 1, a gateway for port 2404, attack scripts, ML training on 104 traffic -- the report/banners/poster do not claim any of it. See `outstation/README.md`.
 
 ## GPIO mapping (verified against OpenPLC_v3 raspberrypi.cpp source — uses wiringPi numbering)
 - Outputs %QX0.0–0.7 = BCM 14,15,23,24,25,8,7,12 (physical pins 8,10,16,18,22,24,26,32)

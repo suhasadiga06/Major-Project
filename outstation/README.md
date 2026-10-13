@@ -101,5 +101,6 @@ effect is checked by Stage 6.
 * The library sends no negative reply for a command to an unknown station address, so the client may report
   success for a mis-addressed command; nothing is forwarded to the PLC, and the client prints the coil state the
   outstation reports after every command so the true result is visible.
-* Verified against an in-memory coil only. A live run against the real PLC has not been done (the PLC was not
-  reachable when this was built).
+* Verified live on 2026-10-13, with the outstation running on the IDS laptop and the PLC reached over Modbus: `status`,
+  `off`, then `on` and `off` again switched coil 0 and ran the motor for a few seconds (positive confirmation each
+  time, coil state read back directly over Modbus). Not yet run on the Pi itself.
