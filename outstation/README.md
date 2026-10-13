@@ -88,7 +88,26 @@ it, which is why a run can take a second longer.
   `git archive --format=tar <branch> outstation ids/__init__.py ids/config.py ids/config.yaml requirements.txt | ssh scada@<Pi> 'mkdir -p ~/scada-iec104 && tar -x -C ~/scada-iec104'`,
   then `bash outstation/setup_pi.sh` on the Pi, then start it detached with
   `PYTHONUNBUFFERED=1 setsid nohup python -m outstation.iec104_outstation --plc-host 127.0.0.1 --allow <IDS laptop IP> 127.0.0.1 > outstation.log 2>&1 < /dev/null &`.
-  It does not survive a Pi reboot (no service installed). `c104` publishes wheels for
+  It does not survive a Pi reboot unless the boot entry below is installed.
+
+### Writing through the Security Gateway (what is deployed) and starting at boot
+
+Run directly against OpenPLC (`--plc-host 127.0.0.1`), the outstation **bypasses the Security Gateway**: its writes
+never reach the gateway, so Rule A (allowlist), Rule C (replay) and Rule L (physics lockdown) would not apply to IEC
+104 commands. The deployed setup therefore points it at the gateway on the IDS laptop instead:
+`--plc-host <IDS laptop IP> --plc-port 5502`. Verified live (OFF commands only, so the motor could not start):
+gateway OFF gives a positive confirmation; gateway ON with the Pi not on `network.allowlist` is refused (Rule A);
+gateway ON with lockdown latched is refused (Rule L). To let IEC 104 commands through when the gateway is ON, add
+the Pi's address to `network.allowlist` in the IDS laptop's `ids/config.local.yaml` and restart `ids.run`. If the IDS
+laptop is off, IEC 104 commands are refused and nothing reaches the PLC. `outstation/run_outstation.sh` starts it with
+those settings (override with `GATEWAY_HOST`/`GATEWAY_PORT`/`ALLOW`; `GATEWAY_HOST=127.0.0.1 GATEWAY_PORT=502` is the
+direct, gateway-bypassing mode).
+
+Start at boot without `sudo` (user crontab; the 45 s delay lets OpenPLC come up first):
+
+```bash
+( crontab -l 2>/dev/null | grep -v run_outstation.sh ; echo '@reboot sleep 45 && /bin/bash /home/scada/scada-iec104/outstation/run_outstation.sh' ) | crontab -
+``` `c104` publishes wheels for
   64-bit ARM, Windows and x86-64 **but not 32-bit ARM**. Check `uname -m` on the Pi: `aarch64` installs with pip;
   `armv7l` has to build from source (`sudo apt install cmake build-essential python3-dev`, then `pip install c104`),
   which works but is slow on a Pi 3. Open TCP 2404 in the Pi's firewall if one is active.
