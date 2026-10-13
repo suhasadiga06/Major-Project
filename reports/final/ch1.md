@@ -28,14 +28,13 @@ The most damaging attacks were not the noisiest: Stuxnet hid behind replayed dat
 
 Industrial control systems govern electricity, water and manufacturing services, and an undetected attack can cause a physical and potentially unsafe outcome, not merely corrupt data. Commercial ICS monitoring products are out of reach for small utilities and teaching laboratories; an open, low-cost, documented reference implementation lowers that barrier.
 
-The project maps most directly to UN Sustainable Development Goal 9 (Industry, Innovation and Infrastructure), and supports SDG 7 (Affordable and Clean Energy) and SDG 11 (Sustainable Cities and Communities), because the same class of Modbus controller runs power distribution auxiliaries, water pumping and building automation. The low-cost, fully documented testbed is also reusable teaching material (SDG 4).
+The project maps most directly to UN Sustainable Development Goal 9 (Industry, Innovation and Infrastructure), and supports SDG 11 (Sustainable Cities and Communities), because the same class of Modbus controller runs water pumping, building automation and other municipal services. The low-cost, fully documented testbed is also reusable teaching material (SDG 4).
 
 Table 9.30: Sustainable Development Goal mapping
 
 | SDG | Relevance to this project |
 |---|---|
 | SDG 9: Industry, Innovation and Infrastructure (primary) | Improves the cyber-resilience of industrial control systems; demonstrates a physics-informed detection method on a real actuated process |
-| SDG 7: Affordable and Clean Energy | Modbus controllers run power distribution and generation auxiliaries; detecting false data and unauthorised actuation reduces outage risk |
 | SDG 11: Sustainable Cities and Communities | Water pumping, building automation and other municipal services run on the same class of controller |
 | SDG 4: Quality Education | The low-cost, documented testbed and attack library are reusable teaching material |
 

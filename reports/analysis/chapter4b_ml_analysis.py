@@ -3,7 +3,7 @@
     python reports/analysis/chapter4b_ml_analysis.py
 
 Re-builds the labelled dataset with the project's own ids/ml/dataset.py, applies the project's own chronological
-per-class split and the deployed hyper-parameters (ExtraTrees, 200 trees, min_samples_leaf=8, balanced), and reports
+per-class split and the deployed hyper-parameters (ExtraTrees, 200 trees, min_samples_leaf=100, balanced; ids/ml/train.py as of 2026-10-08), and reports
 metrics. It NEVER writes data/models/stage7_rf.joblib. Experiments:
   E0  as deployed                                  E1  skip verdicts NOT counted as alerts (fix)
   E2  ablations of feature groups                  E3  min_samples_leaf sweep
@@ -32,12 +32,13 @@ from ids.ml.train import _EXCLUDED_LABELS, chronological_split  # noqa: E402
 
 STAGES = ("s1", "s2", "s3", "s4", "s5", "s6")
 # Report dataset ends 19 Sep 2026; the 6 Oct session has no attack_runs labels (see chapter4_analysis.py).
-DATA_END_TS = pd.Timestamp("2026-09-20 00:00:00").timestamp()
+DATA_END_TS = pd.Timestamp("2026-09-20 00:00:00").timestamp()   # end of the first labelled period (stages 1-6 analyses)
+DATASET_END_TS = None   # Stage 7 uses every labelled frame: 15-19 Sep and the labelled 8 Oct session (ids/ml/dataset.py excludes 20 Sep - 8 Oct)
 
 
 def build(fix_skip: bool) -> pd.DataFrame:
     if not fix_skip:
-        return ds.build_dataset(until_ts=DATA_END_TS)
+        return ds.build_dataset(until_ts=DATASET_END_TS)
     orig = ds._load_verdicts_wide
 
     def fixed(db_path):
@@ -56,7 +57,7 @@ def build(fix_skip: bool) -> pd.DataFrame:
 
     ds._load_verdicts_wide = fixed
     try:
-        return ds.build_dataset(until_ts=DATA_END_TS)
+        return ds.build_dataset(until_ts=DATASET_END_TS)
     finally:
         ds._load_verdicts_wide = orig
 
@@ -67,7 +68,7 @@ def prep(df: pd.DataFrame):
     return chronological_split(df), ds.feature_columns(df)
 
 
-def fit_eval(train, test, feats, leaf=8, verbose=False):
+def fit_eval(train, test, feats, leaf=100, verbose=False):
     clf = ExtraTreesClassifier(n_estimators=200, class_weight="balanced", min_samples_leaf=leaf,
                                random_state=42, n_jobs=-1)
     clf.fit(train[feats].fillna(0.0), train["label"])
@@ -90,7 +91,7 @@ def line(name, rep):
 
 
 if __name__ == "__main__":
-    for fix in (False, True):
+    for fix in (False,):   # the 2026-10-08 dataset builder replays the current detectors, so the old skip-verdict variant no longer exists
         print("\n=================== E%d: %s ===================" % (1 if fix else 0, "skip fixed" if fix else "as deployed"))
         df = build(fix)
         (train, test), feats = prep(df)
@@ -116,6 +117,6 @@ if __name__ == "__main__":
                 r2, _ = fit_eval(train, test, keep)
                 line(name, r2)
             print("\n--- E3 min_samples_leaf sweep ---")
-            for leaf in (1, 2, 4, 8, 15, 30):
+            for leaf in (1, 8, 25, 50, 100, 150, 200):
                 r3, _ = fit_eval(train, test, feats, leaf=leaf)
                 print(f"leaf={leaf:2d} acc={r3['accuracy']:.3f} macroF1={r3['macro avg']['f1-score']:.3f} normal recall={r3['normal']['recall']:.3f}")

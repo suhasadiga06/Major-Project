@@ -2,7 +2,7 @@
 
 ## 4.1 Result Analysis
 
-This chapter reports the implementation and the final results against the objectives and targets of Table 9.50. The scored results come from the labelled data recorded on the testbed between 15 and 19 September 2026, re-analysed with the final code and configuration by the scripts in `reports/analysis/`; results taken from the development record are marked *[record]*. A last live session on 6 October 2026, with a separate non-allowlisted attack host, is reported in Section 4.1.11 but is not scored, because its attack runs were not recorded in the label table. The project was closed on 6 October 2026 with the hardware frozen: experiments that needed further hardware work or a mirrored switch port were not performed, and each is marked as such in the text instead of being estimated.
+This chapter reports the implementation and the final results against the objectives and targets of Table 9.50. The scored results come from the labelled data recorded on the testbed between 15 and 19 September 2026, re-analysed with the final code and configuration by the scripts in `reports/analysis/`; the one exception is Stage 7, which also uses a labelled session of 8 October 2026 recorded after those analyses were completed (Section 4.1.7); results taken from the development record are marked *[record]*. A last live session on 6 October 2026, with a separate non-allowlisted attack host, is reported in Section 4.1.11 but is not scored, because its attack runs were not recorded in the label table. The project was closed on 6 October 2026 with the hardware frozen: experiments that needed further hardware work or a mirrored switch port were not performed, and each is marked as such in the text instead of being estimated.
 
 ### 4.1.1 Evaluation plan and status
 
@@ -164,65 +164,71 @@ Detected windows alerted at once (median 0.0 s; borderline cases took 1–3.8 s)
 
 ### 4.1.7 Machine-learning classifier (Stage 7)
 
-**Building the dataset.** Four data-preparation steps determined the quality of the classifier more than any model setting. Frames are labelled by joining their timestamps to the recorded attack-run windows, which works for attacks launched from another machine. Frames with a missing sensor reading are dropped rather than filled with zero, because a fabricated zero looks exactly like a false-data injection (before this was done, accuracy was 0.25). For burst attacks (replay, scans), only frames with per-tick evidence are labelled as attack. And two classes, `unauthorized_write` and `dos_write_flood`, are left out of training, because from an allowlisted host they are indistinguishable from normal operation; these are handled by the gateway's source policy instead.
+**Building the dataset.** Five data-preparation steps determined the quality of the classifier more than any model setting. Frames are labelled by joining their timestamps to the recorded attack-run windows, which works for attacks launched from another machine. Frames with a missing sensor reading are dropped rather than filled with zero, because a fabricated zero looks exactly like a false-data injection (before this was done, accuracy was 0.25). For burst attacks (replay, scans), only frames with per-tick evidence are labelled as attack. The Stage 1–6 verdict features are recomputed by replaying the current detectors over the recorded frames, not read from the verdicts logged live on the day: a since-fixed Stage 6 fault had logged 2,494 spurious alerts that taught the model "Stage 6 alert means attack", and the logged flag counted skipped verdicts as alerts, unlike the live Stage 7. And two classes, `unauthorized_write` and `dos_write_flood`, are left out of training, because from an allowlisted host they are indistinguishable from normal operation; these are handled by the gateway's source policy instead.
+
+The classifier uses every labelled frame: the recordings of 15 to 19 September and a session of 8 October 2026 in which the attacks were launched from the separate Kali laptop and labelled afterwards. That last session was recorded and labelled after the Stage 1–6 analyses of this chapter were completed, so those analyses still end on 19 September; it is used here for Stage 7 only. It adds 8 `fdia_inject`, 5 `stealthy_creep` and 1 `replay` runs, which are the data that matter most for the classes that were weakest before (Table 4.13).
 
 Table 4.13: Labelled runs used for the classifier
 
 | Label | Runs | Median run length | Trained on |
 |---|---|---|---|
 | `recon_scan` | 11 | 1.2 s | Yes |
-| `replay` | 19 | 2.5 s | Yes |
-| `fdia_inject` | 17 | 4.1 s | Yes |
-| `stealthy_creep` | 4 | 10.2 s | Yes |
+| `replay` | 20 | 3.4 s | Yes |
+| `fdia_inject` | 25 (8 from Kali on 8 October) | 4.1 s | Yes |
+| `stealthy_creep` | 9 (5 from Kali on 8 October) | 10.3 s | Yes |
 | `dos_read_flood` | 5 | 8.0 s | Yes |
 | `dos_conn_flood` | 5 | 6.1 s | Yes |
 | `unauthorized_write` | 6 (5 from Kali) | 5.0 s | No (gateway Rule A) |
 | `dos_write_flood` | 6 (5 from Kali) | 7.2 s | No (gateway Rule A) |
 
-**Split and tuning.** Each class's own timeline was split 70/30 chronologically (112,503 training and 48,219 test frames), because adjacent frames of one attack are highly correlated and a random split would inflate the scores. Regularisation had a large effect: macro-F1 rose from 0.61 with `min_samples_leaf = 1` through 0.72 (2) and 0.84 (4) to 0.91 at 8, and fell slightly to 0.90 and 0.89 at 15 and 30; accuracy stayed between 0.991 and 0.997.
+**Split and tuning.** Each class's own timeline was split 70/30 chronologically (153,452 training and 65,769 test frames), because adjacent frames of one attack are highly correlated and a random split would inflate the scores. The deployed model is an `ExtraTreesClassifier` (200 trees, balanced class weights) over 40 features: 24 raw signals, the 12 verdict features of Stages 1–6 and four rolling-spread features of the PLC-reported registers. Regularisation had a large effect and its best value depends on the data. With `min_samples_leaf` = 1, 8, 25, 50, 100, 150 and 200 the macro-F1 was 0.38, 0.65, 0.62, 0.68, 0.69, 0.71 and 0.70, and the recall on normal frames was 0.61, 0.64, 0.94, 0.995, 0.996, 0.997 and 0.997. At a leaf size of 8 or less, more than a third of the normal frames are classified as attacks on this dataset, so 100 was chosen: inside the plateau of 50 to 200 rather than at its edge (150 scored slightly higher, 0.71, a small difference). On the 15 to 19 September data alone the best value was 8 (macro-F1 0.91); the 8 October session moved the optimum, which is why the value must be swept again whenever the data change.
 
 Table 4.15: Stage 7 hold-out results
 
 | Class | Precision | Recall | F1 | Test rows |
 |---|---|---|---|---|
-| normal | 1.00 | 1.00 | 1.00 | 47,482 |
-| recon_scan | 1.00 | 0.98 | 0.99 | 41 |
-| replay | 0.85 | 1.00 | 0.92 | 193 |
-| fdia_inject | 0.96 | 0.82 | 0.88 | 163 |
-| stealthy_creep | 0.93 | 0.99 | 0.96 | 119 |
-| dos_read_flood | 0.96 | 0.76 | 0.85 | 125 |
-| dos_conn_flood | 0.94 | 0.70 | 0.80 | 96 |
-| **Accuracy 0.997; macro-F1 0.914** | | | | 48,219 |
+| normal | 1.00 | 1.00 | 1.00 | 64,680 |
+| recon_scan | 0.61 | 1.00 | 0.76 | 41 |
+| replay | 0.72 | 1.00 | 0.84 | 193 |
+| fdia_inject | 0.00 | 0.00 | 0.00 | 278 |
+| stealthy_creep | 0.44 | 0.73 | 0.55 | 356 |
+| dos_read_flood | 1.00 | 0.82 | 0.90 | 125 |
+| dos_conn_flood | 0.86 | 0.70 | 0.77 | 96 |
+| **Accuracy 0.990; macro-F1 0.687** | | | | 65,769 |
 
-The macro-F1 of 0.914 meets the hold-out target of O7 (0.85). Macro-F1 is the fair summary, because normal frames are 98.5 % of the test set; only 36 of 47,482 normal test frames (0.076 %) were classified as attacks. The flood classes have the lowest recall (0.70–0.76) and will benefit most from more data.
+The macro-F1 of 0.687 does not meet the hold-out target of O7 (0.85). Macro-F1 is the fair summary, because normal frames are 98.3 % of the test set and accuracy is therefore high whatever the attack classes do. Of the normal test frames, 241 of 64,680 (0.37 %) were classified as attacks, in 31 separate episodes over 2.0 h of held-out normal operation (about 15 per hour). The scan, replay and flood classes are found (recall 0.70 to 1.00) but their precision is mixed, mostly because some normal frames are labelled as `stealthy_creep` (132), `replay` (70) or `recon_scan` (26). The failure is `fdia_inject`: none of its 278 test frames is recognised, 203 of them being called `stealthy_creep`. The test frames of a class are the last 30 % of its timeline, which for the injection classes falls in the 8 October session, whose injections use registers and values (current, temperature, a voltage overflow value) that the earlier sessions never injected, so the model has no example of them. On the 15 to 19 September data alone, with the same settings, the macro-F1 was 0.87 and `fdia_inject` was found at precision and recall 0.81; the drop is therefore a lack of variety in the injections, not a change in the model.
 
-
-**What the model relies on.** The most important features are the verdicts and counters of the network stages (Stage 5 confidence 0.115, Stage 4 confidence 0.088, write rate 0.080). The physical features make the injection classes precise: without the Stage 6 verdicts and the PLC-reported values, `fdia_inject` precision falls from 0.96 to 0.72 (Table 4.16). The classifier therefore combines the evidence of all stages into a single labelled verdict.
+**What the model relies on.** The most important features are the verdicts and counters of the network stages (Stage 5 confidence 0.143 and alert 0.135, Stage 1 alert 0.072, duplicate packets 0.070). Table 4.16 shows what each group of features contributes.
 
 Table 4.16: Feature-group ablation of Stage 7
 
 | Features | Macro-F1 | Notable effect |
 |---|---|---|
-| All 36 | **0.914** | |
-| Without Stage 6 verdicts | 0.906 | `fdia_inject` precision 0.96 to 0.81 |
-| Without PLC-reported values | 0.890 | `stealthy_creep` precision 0.93 to 0.73 |
-| Without Stage 6 and PLC-reported values | 0.879 | `fdia_inject` precision 0.72 |
-| Without network features | 0.677 | `fdia_inject` precision 0.05 |
+| All 40 | **0.687** | |
+| Without Stage 6 verdicts | 0.598 | `stealthy_creep` recall 0.73 to 0.00 |
+| Without PLC-reported values | 0.682 | little change; `stealthy_creep` precision stays 0.44 |
+| Without Stage 6 and PLC-reported values | 0.602 | `stealthy_creep` recall 0.10; normal recall 0.90 |
+| Without network features | 0.640 | `dos_read_flood` recall 0.82 to 0.45; `recon_scan` precision 0.61 to 0.54 |
+| Without the 12 verdict features | 0.658 | normal recall falls to 0.73 (accuracy 0.725) |
+| Verdict features only | 0.588 | `fdia_inject` still 0.00 |
 
-**Live operation.** Running live since 18 September, the classifier raised alerts on 0.04 % of normal frames with full sensor data (57 of 143,799 on 18 September). Refinement R5 makes it return `skip` when a sensor reading is missing, as the other stages do. Experiment E6 measures how well it generalises to a recording day it has not seen.
+The classifier therefore does combine the evidence of the stages: the Stage 6 verdicts are what lets it recognise the slow ramp of `stealthy_creep`, the network features carry the floods and scans, and without the verdicts it misreads a quarter of the normal frames (the macro-F1 hides this, because it is dominated by the small classes).
 
-**Generalisation to unseen sessions (E6).** A session is one recording day. For each day with labelled attacks, the classifier was trained on the other days with the deployed settings and tested on that day (`reports/analysis/chapter4d_loso.py`). Only 17 and 18 September have usable attack frames: the attacks of 19 September fall in data without Arduino readings, which the dataset builder drops, and 15 and 16 September hold normal data only. The folds are therefore small and uneven (Table 4.17).
+**Live operation.** Earlier versions of the classifier ran live from 18 September and raised alerts on 0.04 % of normal frames with full sensor data (57 of 143,799 on 18 September); refinement R5 makes it return `skip` when a sensor reading is missing, as the other stages do. After the final retraining, its predictions on 20,000 recorded frames were identical when computed by the live detector and by the offline code, which confirms that the deployed model sees the same features as the one evaluated here. Its false-alert rate on a new day is measured next.
+
+**Generalisation to unseen sessions (E6).** A session is one recording day. For each day with usable data, the classifier was trained on the other days with the deployed settings and tested on that day (`reports/analysis/chapter4d_loso.py`). Attacks exist on 17 and 18 September and on 8 October; 19 September holds normal data only (its attacks fall in data without Arduino readings, which the dataset builder drops), and 15 and 16 September hold normal data only as well. The folds are therefore few and uneven (Table 4.17).
 
 Table 4.17: Classifier generalisation (experiment E6)
 
 | Evaluation | Train rows | Test rows | Target | Macro-F1 | Normal false-alert rate |
 |---|---|---|---|---|---|
-| Chronological hold-out (same sessions) | 112,503 | 48,219 | ≥ 0.85 | **0.914** | 0.076 % |
-| Leave out 17 September | 151,800 | 8,922 | ≥ 0.80 | 0.554 | 14.99 % (1,010 of 6,739) |
-| Leave out 18 September | 14,308 | 146,414 | ≥ 0.80 | 0.531 | 0.097 % (142 of 146,148) |
-| Leave out 19 September (normal frames only) | n/a | 5,386 | n/a | not defined | 0.000 % |
+| Chronological hold-out (same sessions) | 153,452 | 65,769 | ≥ 0.85 | **0.687** | 0.37 % (241 of 64,680) |
+| Leave out 17 September | 210,299 | 8,922 | ≥ 0.80 | 0.305 | 31.8 % (2,141 of 6,739) |
+| Leave out 18 September | 72,807 | 146,414 | ≥ 0.80 | 0.559 | 0.80 % (1,170 of 146,148) |
+| Leave out 8 October | 160,722 | 58,499 | ≥ 0.80 | 0.330 | 0.16 % (90 of 57,327) |
+| Leave out 19 September (normal frames only) | n/a | 5,386 | n/a | not defined | 1.10 % (59 of 5,386) |
 
-**The second target of O7 is not met.** Macro-F1 falls from 0.914 on the hold-out to 0.55 and 0.53 on an unseen day. With 18 September held out the model trains on 14,308 rows, of which about 2,200 are attack frames, and the small flood classes are almost lost (`dos_conn_flood` recall 0.00, `dos_read_flood` 0.13); `replay` is found (recall 1.00) at precision 0.48. With 17 September held out, `stealthy_creep` exists only on that day and cannot be learned from the others, and training on 18 September alone misclassifies 15 % of 17 September's normal frames. The 0.914 figure is therefore a within-session result: frames of the same days, generated by the same scripts and parameters, fall on both sides of the split. It shows that the features separate the classes well on data like those seen; it does not show performance on a new day, and the data to show that (several attack sessions on different days from a separate host) do not exist. Stage 7 is accordingly the least trustworthy stage, and its alerts should be read as corroboration of the deterministic stages and the gateway. It left shadow mode on 18 September on the strength of the hold-out; this residual risk is stated in Chapter 5.
+**Neither target of O7 is met.** The macro-F1 is 0.687 on the hold-out and 0.31, 0.56 and 0.33 on the three unseen days, against targets of 0.85 and 0.80. The folds show where the weakness lies. On 8 October the model, trained on the earlier days, recognises none of the injections (`fdia_inject` and `stealthy_creep` recall 0.00), although it keeps the normal false-alert rate at 0.16 %. On 17 September, trained mainly on the long 18 September recording and the 8 October session, it misclassifies 32 % of that day's normal frames, and the small `recon_scan` and `dos_conn_flood` classes are lost. On 18 September most classes are found (`replay` recall 1.00, `fdia_inject` 0.71) at low precision. In each case the held-out day contains attack parameters that the other days do not, and with only three days of attacks the classifier has no way to learn them. The scores therefore describe how well these particular recordings were covered, not how Stage 7 will behave on a new attack. Stage 7 is accordingly the least trustworthy stage, and its alerts should be read as corroboration of the deterministic stages and the gateway. It left shadow mode on 18 September on the strength of an earlier, within-session hold-out; this residual risk is stated in Chapter 5.
 
 ### 4.1.8 Active defense
 
@@ -320,14 +326,14 @@ Table 4.26: Final status of each objective
 | O4 | Every class detected; latency < 1 s; ≥ 95 % of injections beyond tolerance | 68 of 73 runs; 0.11–0.8 s for most classes; 16 of 16 injections beyond the tolerance. Physical desynchronisation verified synthetically only; replays, scans and floods from a remote host need a mirrored port | Achieved on the local network; two cases not demonstrated live |
 | O5 | Low-rate injection caught by Stage 6 alone; margin = tolerance | Margin = tolerance confirmed by 4 live ramps and an offline sweep of 38 windows (Table 4.12); the quiet injection was reproduced offline, not live | Achieved offline; live low-rate injection not run |
 | O6 | ≤ 1 false incident per hour per stage over a 6–12 h baseline | No clean baseline recorded. Replay upper bounds 0.96–5.88 per hour per stage; only Stage 1 is inside the target (Table 4.7) | Not demonstrated |
-| O7 | Macro-F1 ≥ 0.85 hold-out; ≥ 0.80 unseen sessions | 0.914 on the hold-out; 0.55 and 0.53 on two unseen days | Hold-out achieved; unseen-session target not met |
+| O7 | Macro-F1 ≥ 0.85 hold-out; ≥ 0.80 unseen sessions | 0.687 on the hold-out (0.87 on the 15–19 September data alone); 0.31, 0.56 and 0.33 on three unseen days | Not met on either target |
 | O8 | Blocks non-allowlisted writes and replays; lockdown; < 5 ms added | 24 of 24 rule cases and 12 of 12 lockdown cases pass; 39 of 39 requests from a separate host rejected live; 0.6 ms added on loopback | Achieved in tests; latency on the real path not measured |
 
 ## 4.2 Advantages of the Proposed System
 
 - **Physical grounding.** The plant does not respond to a lie: injected values are caught in 0.12–0.40 s, a single corrupted register breaks the electrical identity, and a real "commanded on, not running" event was flagged.
-- **A known stealth margin.** The physics stage's sensitivity is set by its tolerances, so it can be tightened deliberately rather than discovered by accident.
+- **A known stealth margin.** The physics stage's sensitivity is set by its tolerances, so it can be tightened deliberately.
 - **Independence from network visibility.** Stage 6 reads the PLC's state and the sensors, so it works for a remote attacker whose traffic the sniffer cannot see.
 - **Detection and enforcement together.** The gateway stops the attack no detector can prove, rejects replays and freezes writes after a physics alarm, for under 1 ms on loopback.
 - **Transparent and reproducible.** Every verdict is logged, every threshold cites its data, and every result in this chapter can be regenerated by a script.
-- **Low cost.** The rig uses commodity parts and open-source software and can be rebuilt in a teaching laboratory.
+- **Low cost.** Commodity parts and open-source software; reproducible in a teaching laboratory.

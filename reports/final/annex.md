@@ -87,8 +87,8 @@ Table C.1: Engineering log
 | F-30 | Live Stage 7 false-alert rate 81 % on the first, shadow-mode model | Fixed (retrained) |
 | F-31 | A 0.5 s current-sensor glitch (6.00 A, motor off) was copied by the bridge; the mirror lag then gave two ticks of `fdia_current_mismatch`, which latched the gateway lockdown (6 October) | Fixed (lockdown needs 3 consecutive ticks) |
 | F-32 | Fusion wrote one incident per tick, flooding the incident table and dashboard | Fixed (one incident per burst of the same alert within 3 s) |
-| F-33 | The 6 October session was recorded without attack-run labels, so its frames read `normal` | Accepted; excluded from analysis and training (analysis cut-off 19 September) |
-| F-34 | Stage 7 does not generalise to an unseen day (macro-F1 0.55 and 0.53) | Accepted; reported in Table 4.17 |
+| F-33 | The 6 October session was recorded without attack-run labels, so its frames read `normal` | Accepted; excluded from analysis and training (the unlabelled stretch of 20 September to 8 October is excluded) |
+| F-34 | Stage 7 does not generalise to an unseen day (macro-F1 0.31, 0.56 and 0.33) and does not recognise injections on registers absent from training | Accepted; reported in Table 4.17 |
 
 # ANNEXURE D: REPRODUCING THE RESULTS
 
@@ -114,7 +114,7 @@ Table E.1: Feature frame (`ids/frame.py`); every field is `None` when not observ
 | `tcp_syn_rate`, `tcp_conns` | /s, count | Sniffer | SYN rate; live connections |
 | `attack_run_id`, `label` | int, text | Store | From the in-process active run (unreliable; labels come from an offline join) |
 
-Storage: Parquet frames in `data/<run_label>/<date>/frames_<HHMMSS>.parquet` (zstd, one complete file per 30 s), and SQLite `data/ids.db` with tables `attack_runs` (type, parameters, start and end), `incidents` (stage, alert type, confidence, evidence) and `stage_verdicts` (every verdict; a `skip` is stored as `ok = 0` with no alert type). The Stage 7 feature vector has 36 features: 24 raw (`current_a`, `voltage_v`, `rpm`, `rpm_rate`, `temp_c`, `temp_rate`, `heartbeat_rate`, `heartbeat_frozen`, the ten network counts and rates, the five `plc_*` values and a derived `coil_toggle_rate`) and 12 verdict features (an alert flag and a confidence for each of Stages 1–6), over seven classes.
+Storage: Parquet frames in `data/<run_label>/<date>/frames_<HHMMSS>.parquet` (zstd, one complete file per 30 s), and SQLite `data/ids.db` with tables `attack_runs` (type, parameters, start and end), `incidents` (stage, alert type, confidence, evidence) and `stage_verdicts` (every verdict; a `skip` is stored as `ok = 0` with no alert type). The Stage 7 feature vector has 40 features: 24 raw (`current_a`, `voltage_v`, `rpm`, `rpm_rate`, `temp_c`, `temp_rate`, `heartbeat_rate`, `heartbeat_frozen`, the ten network counts and rates, the five `plc_*` values and a derived `coil_toggle_rate`) 12 verdict features (an alert flag and a confidence for each of Stages 1–6) and four rolling-spread features of the PLC-reported registers, over seven classes.
 
 # ANNEXURE F: GLOSSARY
 

@@ -28,3 +28,6 @@ reports/analysis/_e1_cache.pkl
 # SQLite WAL side-files from the live pipeline (store.py enables WAL mode)
 data/ids.db-wal
 data/ids.db-shm
+
+# banner print-size PNGs (10800x7200, ~3 MB each): regenerate with reports/banner/export.ps1
+reports/banner/*_print.png

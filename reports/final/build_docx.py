@@ -61,11 +61,11 @@ REFS = {
 ABSTRACT = [
     "Industrial control system (ICS) protocols such as Modbus TCP were designed for closed, trusted networks and provide no authentication, no encryption and no verification of where a command came from, so a malicious coil write is byte-for-byte identical to a legitimate operator command. This project aims to show that a layered intrusion detection system (IDS), grounded in an independent measurement of the physical process and backed by an active-defense layer, can detect and block such attacks on a real, physically actuated Modbus TCP control loop. The testbed is a Raspberry Pi 3B running OpenPLC v3 that switches a solid-state relay powering a 1 HP universal motor; an Arduino sensor hub measures motor-side voltage, current, temperature and speed and reaches the IDS laptop over a private USB-serial link that a network attacker cannot forge.",
     "The IDS runs seven stages on a 10 Hz feature frame: network policy, thresholds, rate of change, availability, sequence and replay, physics validation, and a tree-ensemble classifier trained on the other stages’ outputs. A false-data-injection bridge mirrors the real readings onto PLC registers so that tampering with PLC-reported values is detected against the serial ground truth, and a Modbus proxy, the Security Gateway, blocks non-allowlisted sources, replays and, after a physics alarm, all writes. The project defines measurable targets for eight objectives and evaluates them in eight experiments, of which four were completed on the recorded data, one in part and three not performed.",
-    "The system is built and running, and every stage was calibrated from recorded data and verified on synthetic, recorded and live data. The final results are mixed, and the report states which targets were met. Met: injected false values were detected in 0.12–0.40 s, and the physics stage’s stealth margin equals its design tolerance (confirmed by four live ramps and an offline sweep of 38 windows); 68 of 73 labelled attack runs were credibly detected; the classifier reaches macro-F1 0.91 on a chronological hold-out; and the gateway rejected every non-allowlisted write and replay in its tests, including 39 of 39 requests from a separate attack host in a final live session, while adding 0.6 ms on loopback. Not met or not demonstrated: the false-alarm target of one incident per hour per stage was not demonstrated (replay of 8.33 h of recordings gives upper bounds of 0.96 to 5.88 per hour per stage, inflated by unlabelled test activity), and the classifier does not generalise to an unseen recording day (macro-F1 0.55 and 0.53 against a target of 0.80). The speed-sensor scale, the mirrored-port test and the physical-desynchronisation test were not performed, and the hardware was frozen without a snubber, varistor or earth-fault detection; these are reported as limitations.",
+    "The system is built and running, and every stage was calibrated from recorded data and verified on synthetic, recorded and live data. The final results are mixed, and the report states which targets were met. Met: injected false values were detected in 0.12–0.40 s, and the physics stage’s stealth margin equals its design tolerance (confirmed by four live ramps and an offline sweep of 38 windows); 68 of 73 labelled attack runs were credibly detected; and the gateway rejected every non-allowlisted write and replay in its tests, including 39 of 39 requests from a separate attack host in a final live session, while adding 0.6 ms on loopback. Not met or not demonstrated: the false-alarm target of one incident per hour per stage was not demonstrated (replay of 8.33 h of recordings gives upper bounds of 0.96 to 5.88 per hour per stage, inflated by unlabelled test activity), and the classifier meets neither target (macro-F1 0.69 on a chronological hold-out against 0.85, and 0.31, 0.56 and 0.33 on unseen recording days against 0.80). The speed-sensor scale, the mirrored-port test and the physical-desynchronisation test were not performed, and the hardware was frozen without a snubber, varistor or earth-fault detection; these are reported as limitations.",
 ]
 SDG = ("SDG mapping: the project maps most directly to UN Sustainable Development Goal 9 (Industry, Innovation and Infrastructure), "
-       "with supporting relevance to SDG 7 (Affordable and Clean Energy) and SDG 11 (Sustainable Cities and Communities), because Modbus "
-       "controllers run power, water and building services; and to SDG 4 (Quality Education) as reusable low-cost teaching material.")
+       "with supporting relevance to SDG 11 (Sustainable Cities and Communities), because Modbus "
+       "controllers run water, building and other municipal services; and to SDG 4 (Quality Education) as reusable low-cost teaching material.")
 
 ABBREV = [
     ("ADC", "Analogue-to-Digital Converter"), ("CPS", "Cyber-Physical System"), ("DHCP", "Dynamic Host Configuration Protocol"),
@@ -629,14 +629,30 @@ def main() -> None:
 
     # appendices required by the template
     for t, note in (("APPENDIX – I: PLAGIARISM REPORT", "The plagiarism report generated from the final text is to be inserted here."),
-                    ("APPENDIX – II: DETAILS OF PUBLICATION", "Details of any publication arising from this work (title, venue, status) are to be inserted here."),
-                    ("APPENDIX – III: POSTER", "The project poster is to be inserted here.")):
+                    ("APPENDIX – II: DETAILS OF PUBLICATION", "Details of any publication arising from this work (title, venue, status) are to be inserted here.")):
         b.h1(t, page_break=True)
         p = doc.add_paragraph()
         r = p.add_run(note)
         set_fonts(r, 12, italic=True)
         fmt(p, WD_ALIGN_PARAGRAPH.CENTER, before=60)
 
+    # Appendix III: the A4 poster, on a page of its own with narrow margins so that it stays legible
+    poster_sec = doc.add_section(WD_SECTION.NEW_PAGE)
+    poster_sec.top_margin, poster_sec.bottom_margin = Cm(1.2), Cm(1.5)
+    poster_sec.left_margin, poster_sec.right_margin = Cm(1.0), Cm(1.0)
+    poster_sec.footer_distance = Cm(0.7)
+    for e in poster_sec._sectPr.findall(qn("w:pgNumType")):     # keep numbering continuous
+        e.attrib.pop(qn("w:start"), None)
+    poster_sec.footer.is_linked_to_previous = True
+    hp = b.h1("APPENDIX – III: POSTER", page_break=False)
+    hp.paragraph_format.space_before = Pt(0)
+    hp.paragraph_format.space_after = Pt(6)
+    pp = doc.add_paragraph()
+    fmt(pp, WD_ALIGN_PARAGRAPH.CENTER, before=0, after=0, line=1.0)
+    pp.add_run().add_picture(str(ROOT / "reports" / "poster" / "SCADA_IDS_Poster_A4.png"), height=Cm(25.0))
+
+    for sec in doc.sections:                    # the template's body sections are US Letter; the report is A4 throughout
+        sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)
     doc.core_properties.title = "Physics-Informed Multi-Stage Intrusion Detection System for SCADA/Modbus Networks"
     doc.core_properties.author = "Suhas Adiga, Shreya M R, Yashas Gowda P R"
     filled = fill_identity(doc.element.body)

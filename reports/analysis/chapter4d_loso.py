@@ -2,9 +2,9 @@
 
     python reports/analysis/chapter4d_loso.py
 
-A "session" is one recording day (15-19 September 2026). For each day that contains labelled attacks, the classifier
+A "session" is one recording day (15-19 September and 8 October 2026). For each day that contains labelled attacks, the classifier
 is trained on every OTHER day and tested on that day (same deployed hyper-parameters as ids/ml/train.py: ExtraTrees,
-200 trees, min_samples_leaf=8, balanced). Classes absent from the held-out day, or absent from the training days, are
+200 trees, min_samples_leaf=100, balanced). Classes absent from the held-out day, or absent from the training days, are
 reported but excluded from that fold's macro-F1. Never writes data/models/stage7_rf.joblib.
 Also prints the Stage 7 alert episodes on clean (non-attack) frames, from the verdicts logged live.
 """
@@ -33,14 +33,14 @@ DATA_END_TS = pd.Timestamp("2026-09-20 00:00:00").timestamp()
 
 
 def load() -> pd.DataFrame:
-    df = ds.build_dataset(until_ts=DATA_END_TS)
+    df = ds.build_dataset()   # all labelled frames: 15-19 Sep and the labelled 8 Oct session
     df = df[~df["label"].isin(_EXCLUDED_LABELS)].copy()
     df["day"] = pd.to_datetime(df["ts"], unit="s").dt.strftime("%m-%d")  # UTC day; sessions do not straddle midnight
     return df
 
 
 def fit(train: pd.DataFrame, feats: list[str]) -> ExtraTreesClassifier:
-    clf = ExtraTreesClassifier(n_estimators=200, class_weight="balanced", min_samples_leaf=8, random_state=42, n_jobs=-1)
+    clf = ExtraTreesClassifier(n_estimators=200, class_weight="balanced", min_samples_leaf=100, random_state=42, n_jobs=-1)
     clf.fit(train[feats].fillna(0.0), train["label"])
     return clf
 
