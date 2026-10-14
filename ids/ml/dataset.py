@@ -192,6 +192,59 @@ def _coil_toggle_rate(frames: pd.DataFrame, window_s: float = 1.0) -> pd.Series:
     return pd.Series((right - left) / window_s, index=frames.index)
 
 
+# FDIA evidence gate (opt-in; see build_dataset). Same idea as _BURST_EVIDENCE
+# but per-run, because the signal is in the injected register: a frame only
+# keeps its fdia_inject label if that register's PLC-mirror value actually
+# deviates from ground truth beyond its Stage 6 tolerance. A small-magnitude
+# injection that lands within tolerance is physically indistinguishable from
+# normal at that tick, so labelling it attack is label noise (the naive 14 Oct
+# retrain's 0.4%->13% false-alarm blow-up). Reverts such frames to "normal".
+def _fdia_evidence_gate(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
+    import numpy as np
+    from ..config import CONFIG
+    th = CONFIG["thresholds"]
+    # register -> (mirror col, ground-truth col or None for power, floor, pct)
+    reg_map = {
+        "voltage": ("plc_voltage_v", "voltage_v", th["fdia_voltage_tol_v"], th["fdia_voltage_tol_pct"]),
+        "current": ("plc_current_a", "current_a", th["fdia_current_tol_a"], th["fdia_current_tol_pct"]),
+        "rpm": ("plc_rpm", "rpm", th["fdia_rpm_tol_rpm"], th["fdia_rpm_tol_pct"]),
+        "temp": ("plc_temp_c", "temp_c", th["fdia_temp_tol_c"], 0.0),
+        "power": ("plc_power_w", None, th["fdia_power_tol_w"], th["fdia_power_tol_pct"]),
+    }
+    label = frames["label"].copy()
+    ts = frames["ts"]
+    for _, run in attack_runs.iterrows():
+        if run["attack_type"] != "fdia_inject":
+            continue
+        reg = (_parse_params(run.get("params")) or {}).get("register")
+        spec = reg_map.get(reg)
+        if spec is None:
+            continue
+        mcol, tcol, floor, pct = spec
+        if mcol not in frames.columns:
+            continue
+        in_win = (ts >= run["start_ts"]) & (ts <= run["end_ts"]) & (label == "fdia_inject")
+        if reg == "power":
+            expected = frames["plc_voltage_v"] * frames["plc_current_a"]
+            dev = (frames["plc_power_w"] - expected).abs()
+            tol = np.maximum(floor, expected.abs() * pct)
+        else:
+            dev = (frames[mcol] - frames[tcol]).abs()
+            tol = np.maximum(floor, frames[tcol].abs() * pct)
+        label[in_win & ~(dev > tol)] = "normal"
+    return label
+
+
+def _parse_params(params) -> dict:
+    import json
+    if not params:
+        return {}
+    try:
+        return json.loads(params) if isinstance(params, str) else dict(params)
+    except (ValueError, TypeError):
+        return {}
+
+
 def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
     frame_ts = frames["ts"]
     label = pd.Series("normal", index=frame_ts.index, dtype=object)
@@ -220,14 +273,22 @@ def _assign_label(frames: pd.DataFrame, attack_runs: pd.DataFrame) -> pd.Series:
 #     the report's analysis scripts stop (DATA_END_TS = 2026-09-20); it ends
 #     before the labelled 2026-10-08 Kali session (14:10-14:22 IST), which IS
 #     part of the deployed model's training data.
-#  2. 2026-10-13 (IST): IEC 104 test day, recorded after the deployed model
-#     was trained. Contains coil-ON-with-no-current runs (a rig power fault)
-#     and a ~55 s Pi-reboot outage, all labelled "normal". Kept out so a
-#     retrain reproduces the reported model (CLAUDE.md "DATA NOTE").
+#  2. 2026-10-13 and 2026-10-14 (IST): both recorded after the deployed model
+#     was trained. 13 Oct is the IEC 104 test day (coil-ON-with-no-current runs
+#     from a rig power fault, a ~55 s Pi-reboot outage). 14 Oct is the Kali FDIA
+#     campaign (74 fdia / 24 creep / 12 replay runs): training on it NAIVELY
+#     makes the model trigger-happy (normal false-alarm 0.4% -> 13%), because
+#     the small-magnitude injections land within Stage 6 tolerance and so look
+#     like normal. Both are kept OUT of the DEFAULT dataset so `ids.ml.train`
+#     reproduces the deployed model. The 14 Oct campaign IS used, with the FDIA
+#     evidence gate (fdia_evidence_gate=True) and re-swept min_samples_leaf, in
+#     reports/analysis/chapter4f_campaign_fdia.py -- an evaluation-only finding
+#     (0.73 fdia recall / 0.74 macro-F1 at a 3.8% false-alarm cost), not the
+#     deployed model. See CLAUDE.md "14 Oct campaign".
 UNLABELLED_WINDOWS = [(pd.Timestamp("2026-09-20 00:00:00").timestamp(),
                        pd.Timestamp("2026-10-08 00:00:00").timestamp()),
                       (pd.Timestamp("2026-10-13 00:00:00", tz="Asia/Kolkata").timestamp(),
-                       pd.Timestamp("2026-10-14 00:00:00", tz="Asia/Kolkata").timestamp())]
+                       pd.Timestamp("2026-10-15 00:00:00", tz="Asia/Kolkata").timestamp())]
 
 
 def _py(v):
@@ -293,13 +354,18 @@ def _replay_verdicts(frames: pd.DataFrame) -> pd.DataFrame:
 
 def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts: float | None = None,
                   exclude_windows: list[tuple[float, float]] | None = None,
-                  replay_verdicts: bool = True) -> pd.DataFrame:
+                  replay_verdicts: bool = True, fdia_evidence_gate: bool = False) -> pd.DataFrame:
     """One row per recorded frame, with a correct `label` column and the
     full engineered feature set (stage verdicts + raw signals).
 
     `until_ts` (epoch seconds) drops every frame at or after that time. Used to
     keep a recording session that has no attack_runs labels (frames would all
-    read "normal") out of a labelled dataset."""
+    read "normal") out of a labelled dataset.
+
+    `fdia_evidence_gate` (default off; see _fdia_evidence_gate): revert an
+    fdia_inject frame to "normal" when the injected register is within Stage 6
+    tolerance -- only used by reports/analysis/chapter4f_campaign_fdia.py for
+    the 14 Oct campaign finding, NOT by the deployed training pipeline."""
     data_dir = pathlib.Path(data_dir)
     db_path = pathlib.Path(db_path)
 
@@ -313,6 +379,8 @@ def build_dataset(data_dir: str = "data", db_path: str = "data/ids.db", until_ts
     attack_runs = _load_attack_runs(db_path)
 
     frames["label"] = _assign_label(frames, attack_runs)
+    if fdia_evidence_gate:
+        frames["label"] = _fdia_evidence_gate(frames, attack_runs)
 
     verdict_cols = [f"{s}_{m}" for s in _STAGES for m in ("alert", "confidence")]
 
