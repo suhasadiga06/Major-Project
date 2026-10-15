@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusIOException
