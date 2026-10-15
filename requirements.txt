@@ -2,14 +2,13 @@
 # Python 3.11+ recommended.
 
 pymodbus>=3.6,<4.0      # active poll of coil 0 + heartbeat; also used by attack scripts
-pyserial>=3.5           # Arduino sensor-hub CSV reader (and PZEM later)
+pyserial>=3.5           # Arduino sensor-hub serial reader
 scapy>=2.5              # passive Modbus/TCP sniffing (needs Npcap installed on Windows)
 pyarrow>=15.0           # Parquet feature-frame store
 pandas>=2.1             # offline analysis + ML feature prep
 numpy>=1.26
-scikit-learn>=1.4       # Stage 7 (Random Forest)
+scikit-learn>=1.4       # Stage 7 (ExtraTrees classifier)
 PyYAML>=6.0             # config.yaml
-streamlit>=1.30         # IDS dashboard (swap for Flask if preferred)
 Flask>=3.0              # hmi/ — custom motor/SSR control dashboard
 c104>=2.2              # outstation/ — IEC 60870-5-104 outstation (Type 45 single command -> coil 0)
 
