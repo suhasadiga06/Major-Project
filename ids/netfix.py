@@ -21,11 +21,18 @@ Run it every session, on EVERY laptop:
   type the IDS laptop's current IP (the IDS dashboard shows it on the Security
   Gateway toggle, and `ids.netfix` prints it on the IDS laptop).
 
+  Separate HMI laptop (hmi/app.py on a third machine): answer "n" like the attack
+  laptop and type the IDS laptop's IP -- the HMI reaches the PLC through that
+  laptop's Security Gateway. On the IDS laptop, give the HMI laptop's IP when asked
+  (or `--hmi <ip>`): it is added to the allowlist and allowed to read the dashboard's
+  /api/status (dashboard.host becomes 0.0.0.0; the gateway buttons stay local-only).
+
 Either laptop: it only asks for the PLC's IP if the current one doesn't answer.
 
 Non-interactive (scripts / CI):
     python -m ids.netfix --ids            # IDS laptop, accept every detected value
-    python -m ids.netfix --attack 172.16.10.217
+    python -m ids.netfix --ids --hmi 100.111.93.79   # IDS laptop with the HMI on another laptop
+    python -m ids.netfix --attack 172.16.10.217        # attack laptop, or a separate HMI laptop
 """
 from __future__ import annotations
 
@@ -73,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Detect and write this laptop's per-machine config.")
     role = ap.add_mutually_exclusive_group()
     role.add_argument("--ids", action="store_true", help="this is the IDS/HMI laptop; accept every detected value")
-    role.add_argument("--attack", metavar="IDS_IP", help="this is the attack laptop; the IDS laptop's IP")
+    role.add_argument("--attack", metavar="IDS_IP", help="this is the attack (or separate HMI) laptop; the IDS laptop's IP")
+    ap.add_argument("--hmi", metavar="HMI_IP", help="IDS laptop only: the separate HMI laptop's IP")
     args = ap.parse_args(argv)
     auto = args.ids or args.attack is not None
 
@@ -127,6 +135,23 @@ def main(argv: list[str] | None = None) -> int:
             old_net = (yaml.safe_load(LOCAL_CONFIG_PATH.read_text(encoding="utf-8")) or {}).get("network") or {}
         extras = [ip for ip in old_net.get("allowlist") or []
                   if ip not in (old_net.get("ids_host"), ids_host)]
+        old_hmi = list((current.get("dashboard") or {}).get("remote_clients") or [])
+        if args.hmi is not None:
+            hmi_ip = args.hmi
+        elif auto:
+            hmi_ip = old_hmi[0] if old_hmi else ""
+        else:
+            hmi_ip = _ask("Separate HMI laptop's IP (Enter = the HMI runs on this laptop)", old_hmi[0] if old_hmi else "", False)
+        if hmi_ip and hmi_ip != ids_host:
+            if not _valid_ipv4(hmi_ip):
+                print(f"[!!] {hmi_ip!r} is not an IPv4 address.")
+                return 1
+            if hmi_ip not in extras:
+                extras.append(hmi_ip)
+            local["dashboard"] = {"host": "0.0.0.0", "remote_clients": [hmi_ip]}
+            print(f"[ok] HMI laptop {hmi_ip}: allowlisted, may read the dashboard's /api/status")
+            print("     (admin, once: netsh advfirewall firewall add rule name=\"IDS dashboard 5051\" dir=in"
+                  f" action=allow protocol=TCP localport=5051 remoteip={hmi_ip})")
         if extras:
             print(f"[..] keeping extra allowlist entries: {', '.join(extras)}  (remove by hand if stale)")
         local.setdefault("network", {}).update(

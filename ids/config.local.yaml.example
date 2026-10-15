@@ -17,7 +17,13 @@ serial:
   arduino:
     port: "COM4"                # wherever the Arduino landed
 
-# --- on the Kali/attack laptop: only ids_host matters ---
+# --- on the IDS laptop, only if the HMI runs on a separate laptop ---
+# (`python -m ids.netfix --ids --hmi <HMI laptop IP>` writes this; add that IP to allowlist too)
+# dashboard:
+#   host: "0.0.0.0"
+#   remote_clients: ["100.111.93.79"]   # may GET /api/status only
+
+# --- on the Kali/attack laptop, or a separate HMI laptop: only ids_host matters ---
 # network:
 #   ids_host: "172.16.10.217"   # the IDS laptop's CURRENT IP (shown on its dashboard toggle)
 

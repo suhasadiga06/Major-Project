@@ -1,7 +1,8 @@
 """SCADA HMI — motor on/off control dashboard.
 
 Talks to the PLC over Modbus TCP (coil 0 / %QX0.0 = SSR_Control), using the
-same ids/config.yaml every other component reads. Run with HMI_MOCK=1
+same ids/config.yaml every other component reads -- through the Security
+Gateway on the IDS laptop by default (`hmi.via_gateway`, see plc_client.py). Run with HMI_MOCK=1
 to drive the UI against a simulated PLC when the bench isn't wired up.
 
 Also does one read-only thing beyond that: /api/status makes a short-timeout
@@ -23,10 +24,11 @@ import urllib.request
 
 from flask import Flask, jsonify, render_template, request
 
-from plc_client import MockPLCClient, PLCClient
+from plc_client import MockPLCClient, PLCClient, plc_target
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ids.config import load as load_config  # noqa: E402
+from ids.netdetect import outbound_ip  # noqa: E402
 
 app = Flask(__name__)
 
@@ -35,7 +37,13 @@ plc = MockPLCClient() if _MOCK else PLCClient()
 
 _cfg = load_config()
 _dash_cfg = _cfg.get("dashboard", {})
-_IDS_STATUS_URL = f"http://{_dash_cfg.get('host', '127.0.0.1')}:{_dash_cfg.get('port', 5051)}/api/status"
+# The IDS dashboard lives on network.ids_host. If that is THIS laptop, use
+# loopback (the dashboard binds 127.0.0.1 unless told otherwise); if it is
+# another laptop, that laptop must set dashboard.host 0.0.0.0 and list this
+# laptop's IP in dashboard.remote_clients.
+_ids_host = _cfg["network"]["ids_host"]
+_dash_host = "127.0.0.1" if outbound_ip(_ids_host) == _ids_host else _ids_host
+_IDS_STATUS_URL = f"http://{_dash_host}:{_dash_cfg.get('port', 5051)}/api/status"
 
 _prev_heartbeat: dict = {"value": None, "ts": None}
 
@@ -120,4 +128,9 @@ if __name__ == "__main__":
     # page) queues up behind it and the whole HMI appears to freeze. PLCClient
     # already guards its Modbus connection with its own lock, so concurrent
     # requests are safe.
+    if not _MOCK:
+        host, port = plc_target(_cfg)
+        print(f"HMI -> PLC via {host}:{port}"
+              f"{' (Security Gateway)' if _cfg.get('hmi', {}).get('via_gateway', True) else ' (direct)'};"
+              f" IDS status from {_IDS_STATUS_URL}")
     app.run(host="0.0.0.0", port=5050, debug=_MOCK, threaded=True)

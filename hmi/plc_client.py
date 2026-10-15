@@ -2,6 +2,11 @@
 
 Reads connection details from ids/config.yaml (single source of truth shared
 with the IDS and attack scripts) so the HMI never hardcodes the PLC address.
+
+With `hmi.via_gateway` (the default) it dials the Security Gateway on the IDS
+laptop (`network.ids_host:gateway.listen_port`) instead of the PLC itself, so
+the HMI works the same whether it runs on the IDS laptop or a separate one,
+and its writes are subject to Rule A/C/L like every other client's.
 """
 from __future__ import annotations
 
@@ -21,15 +26,22 @@ def _to_signed(value: int) -> int:
     return value - 65536 if value > 32767 else value
 
 
+def plc_target(cfg: dict) -> tuple[str, int]:
+    """(host, port) the HMI's Modbus client should dial."""
+    if cfg.get("hmi", {}).get("via_gateway", True):
+        return cfg["network"]["ids_host"], int(cfg["gateway"]["listen_port"])
+    return cfg["plc"]["ip"], int(cfg["plc"]["port"])
+
+
 class PLCClient:
     # Same scale factors ids/bridge.py encodes with (Voltage_x10 etc.) --
     # see plc-config/README.md's "FDIA target" section.
     _SCALES = {"voltage_v": 10.0, "current_a": 100.0, "rpm": 1.0, "temp_c": 10.0, "power_w": 10.0}
 
     def __init__(self, config_path: str | None = None):
-        cfg = load_config(config_path)["plc"]
-        self.ip = cfg["ip"]
-        self.port = cfg["port"]
+        full = load_config(config_path)
+        cfg = full["plc"]
+        self.ip, self.port = plc_target(full)
         self.device_id = cfg["unit_id"]
         self.coil_ssr = cfg["coil_ssr"]
         self.hr_heartbeat = cfg["hr_heartbeat"]

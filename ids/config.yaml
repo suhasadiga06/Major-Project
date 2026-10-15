@@ -199,14 +199,18 @@ storage:
 
 dashboard:
   enabled: true
-  host: "127.0.0.1"   # loopback only -- this is an operator view, not exposed on the LAN
+  host: "127.0.0.1"   # loopback only; PER-MACHINE "0.0.0.0" when the HMI runs on another laptop
   port: 5051           # hmi/ uses 5050; keep these distinct if both run at once
+  remote_clients: []   # PER-MACHINE: the HMI laptop's IP -- may read /api/status only (toggle/lockdown stay local)
+
+hmi:
+  via_gateway: true    # HMI dials network.ids_host:gateway.listen_port (the Security Gateway), not plc.ip
 
 # Active defense layer (see ids/gateway.py) -- a Modbus TCP proxy in front
 # of the real PLC, separate from the passive IDS pipeline above. Clients
 # point at listen_port instead of plc.port to go through it: attack/lib.py
-# (ATTACK_VIA_GATEWAY=1) and the Pi's IEC 104 outstation do. The HMI
-# (hmi/plc_client.py), the poller and the bridge talk to plc.port directly. The gateway process always runs once started; whether it
+# (ATTACK_VIA_GATEWAY=1), the HMI (hmi.via_gateway) and the Pi's IEC 104
+# outstation do. The poller and the bridge talk to plc.port directly. The gateway process always runs once started; whether it
 # actually ENFORCES anything is a runtime toggle (state_path), flippable
 # from the dashboard -- OFF is pure passthrough (today's proven-vulnerable
 # behaviour), ON actively rejects violations instead of only alerting on

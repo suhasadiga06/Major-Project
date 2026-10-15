@@ -17,8 +17,27 @@ cd hmi
 python app.py
 ```
 
-Opens on `http://localhost:5050`. Requires `ids/config.yaml`'s `plc.ip` to be
-filled in (see `plc-config/README.md`).
+Opens on `http://localhost:5050`. By default (`hmi.via_gateway: true`) the HMI
+reaches the PLC through the Security Gateway at `network.ids_host:5502`, so
+`python -m ids.run` must be running on the IDS laptop, and its gateway rules
+(allowlist, replay, lockdown) apply to HMI commands too. Set
+`hmi.via_gateway: false` in `ids/config.local.yaml` to talk to `plc.ip:502`
+directly (the old behaviour: bypasses the gateway).
+
+### HMI on its own laptop (three-laptop setup)
+
+| laptop | runs | per-machine setup |
+|---|---|---|
+| IDS | `python -m ids.run` (Arduino plugged in here) | `python -m ids.netfix --ids --hmi <HMI laptop IP>`; firewall: allow inbound 5502, and 5051 from the HMI laptop only |
+| HMI | `python hmi/app.py` | `python -m ids.netfix --attack <IDS laptop IP>` (same role as Kali: it only needs `network.ids_host`) |
+| Attack | `attack/menu.py` | `python -m ids.netfix --attack <IDS laptop IP>` |
+
+`--hmi` adds the HMI laptop to `network.allowlist` (the gateway passes its
+commands), sets `dashboard.host: 0.0.0.0` and lists it in
+`dashboard.remote_clients`, which may only `GET /api/status`. The gateway
+toggle and "Clear lockdown" stay local-only, so nobody on the network can
+switch the defences off. Restart `ids.run` afterwards. The HMI prints the
+address it dials and where it reads IDS status from when it starts.
 
 ### Without hardware attached
 

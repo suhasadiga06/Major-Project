@@ -17,6 +17,12 @@ clears a physics-triggered lockdown (see ids/gateway.py, ids/lockdown.py)
 by writing gateway.state_path -- still no Modbus traffic from this
 process, just a JSON file the separate gateway proxy reads fresh on every
 request.
+
+Access: loopback and this laptop's own addresses get everything. When the
+HMI runs on another laptop (dashboard.host 0.0.0.0), the IPs in
+dashboard.remote_clients may GET /api/status only -- the gateway toggle and
+"Clear lockdown" stay local, so nobody else on the network can switch the
+defences off.
 """
 from __future__ import annotations
 
@@ -28,6 +34,7 @@ from typing import Any
 from flask import Flask, jsonify, render_template, request
 
 from ..config import CONFIG
+from ..netdetect import local_ipv4s
 from ..pipeline import Pipeline
 
 
@@ -43,6 +50,18 @@ def _clean(obj: Any) -> Any:
 
 def create_app(pipeline: Pipeline) -> Flask:
     app = Flask(__name__)
+
+    local_addrs = {"127.0.0.1", "::1", *local_ipv4s()}
+    remote_clients = set(CONFIG.get("dashboard", {}).get("remote_clients") or [])
+
+    @app.before_request
+    def _restrict_remote():
+        ip = request.remote_addr
+        if ip in local_addrs:
+            return None
+        if ip in remote_clients and request.method == "GET" and request.path == "/api/status":
+            return None
+        return jsonify({"error": f"{ip} may not use this dashboard (see dashboard.remote_clients)"}), 403
 
     @app.get("/")
     def index():
